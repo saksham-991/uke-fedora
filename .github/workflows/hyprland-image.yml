@@ -88,7 +88,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           tag="hyprland-ci-$GITHUB_RUN_ID"
-          ./uke-fedora-builder/tools/package-release.sh --tag "$tag" \
+          bash hyprland-dot/package-release.sh --tag "$tag" \
             --output "build/release-$tag" build/hyprland/hyprland-pair
 
       - name: Upload image artifacts
