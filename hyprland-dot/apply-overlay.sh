@@ -6,15 +6,19 @@ set -Eeuo pipefail
     echo 'Usage: apply-overlay.sh TTY_ROOTFS TTY_PAIR ARCHIVE OUTPUT_PAIR' >&2
     exit 2
 }
-rootfs=$(realpath -- "$1")
+src_rootfs=$(realpath -- "$1")
 tty_pair=$(realpath -- "$2")
 archive=$(realpath -- "$3")
 output=$(realpath -m -- "$4")
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# Work on a copy so the pristine TTY rootfs can be reused from cache.
+rootfs=$(dirname -- "$output")/hyprland-rootfs
 root=$rootfs/root
 
-[[ -d $root && -d $tty_pair && -f $archive ]] || { echo 'Missing inputs' >&2; exit 1; }
+[[ -d $src_rootfs/root && -d $tty_pair && -f $archive ]] || { echo 'Missing inputs' >&2; exit 1; }
 [[ ! -e $output && ! -L $output ]] || { echo 'Output exists' >&2; exit 1; }
+rm -rf -- "$rootfs"
+cp -a -- "$src_rootfs" "$rootfs"
 
 echo '==> extracting offline bundle into rootfs'
 mkdir -p "$root/opt/hyprland-bundle"

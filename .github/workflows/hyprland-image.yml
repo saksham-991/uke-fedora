@@ -28,6 +28,29 @@ jobs:
       - name: Fetch upstream touch core
         run: bash uke-linux-hardware-support/uke-sensors/src/fetch-touch-core.sh
 
+      - name: Record pins for cache key
+        id: pins
+        run: |
+          {
+            echo "kernel=$(git -C senemos-uke-kernel rev-parse HEAD)"
+            echo "builder=$(git -C uke-fedora-builder rev-parse HEAD)"
+            echo "hardware=$(git -C uke-linux-hardware-support rev-parse HEAD)"
+            echo "bundle=$(sha256sum hyprland-dot/uke-ii-ags-offline.tar.zst.part* | sha256sum | cut -c1-16)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore TTY build cache
+        id: tty-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/hyprland/tty-rootfs
+            build/hyprland/tty-pair
+            senemos-uke-kernel/source-cache
+            uke-fedora-builder/build/cache
+            ~/.cache/ccache
+            ~/.cache/docker
+          key: uke-hyprland-tty-v1-${{ steps.pins.outputs.kernel }}-${{ steps.pins.outputs.builder }}-${{ steps.pins.outputs.hardware }}-${{ steps.pins.outputs.bundle }}
+
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -63,6 +86,7 @@ jobs:
           grep -q 'var/lib/uke-vaapi' uke-fedora-builder/build-rootfs.sh
 
       - name: Build TTY base image
+        if: steps.tty-cache.outputs.cache-hit != 'true'
         env:
           UKE_VIDEO_OVERLAY: '1'
           UKE_CONTAINER: docker
@@ -82,6 +106,19 @@ jobs:
             build/uke-ii-ags-offline.tar.zst \
             build/hyprland/hyprland-pair
           sudo chown -R "$(id -u):$(id -g)" build/hyprland/hyprland-pair
+
+      - name: Save TTY build cache
+        if: success() && steps.tty-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/hyprland/tty-rootfs
+            build/hyprland/tty-pair
+            senemos-uke-kernel/source-cache
+            uke-fedora-builder/build/cache
+            ~/.cache/ccache
+            ~/.cache/docker
+          key: uke-hyprland-tty-v1-${{ steps.pins.outputs.kernel }}-${{ steps.pins.outputs.builder }}-${{ steps.pins.outputs.hardware }}-${{ steps.pins.outputs.bundle }}
 
       - name: Package release archive
         if: success()
