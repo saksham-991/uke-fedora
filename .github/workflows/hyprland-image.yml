@@ -76,11 +76,12 @@ jobs:
           set -Eeuo pipefail
           cat hyprland-dot/uke-ii-ags-offline.tar.zst.part* > build/uke-ii-ags-offline.tar.zst
           echo 'c21b60dd7b24dba0e46b9d8ead409bfad2e052595a329f1ce7aeda1e5df2d99d  build/uke-ii-ags-offline.tar.zst' | sha256sum -c -
-          bash hyprland-dot/apply-overlay.sh \
+          sudo bash hyprland-dot/apply-overlay.sh \
             build/hyprland/tty-rootfs \
             build/hyprland/tty-pair \
             build/uke-ii-ags-offline.tar.zst \
             build/hyprland/hyprland-pair
+          sudo chown -R "$(id -u):$(id -g)" build/hyprland/hyprland-pair
 
       - name: Package release archive
         if: success()
