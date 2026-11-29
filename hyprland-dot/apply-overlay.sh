@@ -35,9 +35,9 @@ printf 'hyprland\n' > "$rootfs/PROFILE-ID"
 echo '==> rebuilding userdata image from modified root'
 base_mib=$(cat "$rootfs/ROOT-MIB")
 used_mib=$(du -sm "$root" | cut -f1)
-# The offline bundle adds ~1600 RPMs, GDM and fonts. Give the image 2x the
-# populated root plus 4 GiB of headroom, never smaller than the TTY baseline.
-need_mib=$((used_mib * 2 + 4096))
+# The offline bundle adds ~1600 RPMs, GDM and fonts. Size for the populated
+# root plus 2 GiB of headroom, never smaller than the TTY baseline.
+need_mib=$((used_mib + 2048))
 mib=$base_mib
 ((need_mib > mib)) && mib=$need_mib
 printf '%s\n' "$mib" > "$rootfs/ROOT-MIB"

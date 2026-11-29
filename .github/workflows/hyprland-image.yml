@@ -134,15 +134,12 @@ jobs:
         with:
           name: uke-hyprland-images-${{ github.run_id }}
           path: |
-            build/hyprland/*-pair/fedora_boot.img
-            build/hyprland/*-pair/userdata.img
-            build/hyprland/*-pair/SHA256SUMS
             build/hyprland/status.json
             build/hyprland/build.log
             build/release-*/*.tar.zst
             build/release-*/SHA256SUMS
           if-no-files-found: warn
-          compression-level: 0
+          compression-level: 9
           retention-days: 14
 
       - name: Build Summary
