@@ -10,11 +10,12 @@ configuration, wallpaper and performance tuning.
 - `uke-ii-ags-offline.tar.zst.part00 … part15` — the highly compressed, fully
   offline bundle split into 90 MB parts so every file stays under GitHub's
   100 MB limit. The workflow reassembles them and verifies SHA256
-  `ad1c7e2fb508b826837e2867318e3311f2bb0296acfc15224b2bf5bf7796bcd9`.
+  `e374b68e32d78fcfb6c280dced8a131ab6c9882242fc3ddf708f3e4cc706cc85`.
   Contents: 1,325 RPMs with exact versions, AGS v1.8.2 payload, Python venv,
   fonts, OneUI/Bibata themes, exact dotfiles, wallpaper, CPU/GPU tuning
-  helpers. KDE desktop session packages are excluded; Konsole and its KDE
-  framework dependencies are kept.
+  helpers, full Noto font coverage, Mesa Turnip Vulkan driver. KDE desktop
+  session packages are excluded; Konsole and its KDE framework dependencies
+  are kept.
 - `provision.sh` — runs inside the TTY rootfs: creates `UKE` / `FEDORA` with
   `wheel` and passwordless sudo, configures GDM with one Hyprland session,
   and runs the bundle's `install.sh` offline.
