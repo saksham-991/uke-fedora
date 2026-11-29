@@ -75,7 +75,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           cat hyprland-dot/uke-ii-ags-offline.tar.zst.part* > build/uke-ii-ags-offline.tar.zst
-          echo 'e374b68e32d78fcfb6c280dced8a131ab6c9882242fc3ddf708f3e4cc706cc85  build/uke-ii-ags-offline.tar.zst' | sha256sum -c -
+          echo 'c21b60dd7b24dba0e46b9d8ead409bfad2e052595a329f1ce7aeda1e5df2d99d  build/uke-ii-ags-offline.tar.zst' | sha256sum -c -
           bash hyprland-dot/apply-overlay.sh \
             build/hyprland/tty-rootfs \
             build/hyprland/tty-pair \

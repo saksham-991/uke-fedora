@@ -10,7 +10,7 @@ configuration, wallpaper and performance tuning.
 - `uke-ii-ags-offline.tar.zst.part00 … part15` — the highly compressed, fully
   offline bundle split into 90 MB parts so every file stays under GitHub's
   100 MB limit. The workflow reassembles them and verifies SHA256
-  `e374b68e32d78fcfb6c280dced8a131ab6c9882242fc3ddf708f3e4cc706cc85`.
+  `c21b60dd7b24dba0e46b9d8ead409bfad2e052595a329f1ce7aeda1e5df2d99d`.
   Contents: 1,325 RPMs with exact versions, AGS v1.8.2 payload, Python venv,
   fonts, OneUI/Bibata themes, exact dotfiles, wallpaper, CPU/GPU tuning
   helpers, full Noto font coverage, Mesa Turnip Vulkan driver. KDE desktop
