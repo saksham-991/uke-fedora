@@ -21,9 +21,10 @@ only facts.
   added symbol, including `QCOM_FASTRPC=m`, `QCOM_Q6V5_PAS=m`,
   `QCOM_PD_MAPPER=m`.
 - `packaging/native/native.config` and the hardening contract no longer force
-  integrity lockdown, so user-built modules can be loaded. `MODULE_SIG` stays
-  unset.
-- The image carries CDSP firmware (`cdsp.mdt`, `cdsp.b*`, `cdsp_dtb.*`),
+  integrity lockdown, so user-built modules can be loaded.
+- The lockdown LSM selects `MODULE_SIG=y` in every build, but `MODULE_SIG_FORCE`
+  is unset and forced integrity lockdown is removed, so unsigned user modules
+  load. The image carries CDSP firmware (`cdsp.mdt`, `cdsp.b*`, `cdsp_dtb.*`),
   `fastrpc_shell_unsigned_3`, the v73 HTP skels and `/usr/local/sbin/uke-npu`
   from the umbrella `npu/` directory (hashes in `npu/BLOBS.sha256`).
 - Not verified: booting this image on the tablet, the DSP shell PD, and NPU

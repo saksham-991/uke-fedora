@@ -12,7 +12,7 @@ CDSP (compute DSP), not on the ADSP used by audio and sensors.
 | CDSP FastRPC | `senemos-uke-kernel/src/boot/uke-abl.c` (`uke_cdsp_fastrpc`) | translates the OEM `qcom,msm-fastrpc-rpmsg` node under the CDSP glink edge to `qcom,fastrpc`, label `cdsp`, non-secure domain, with compute banks cb1-8 and cb15-17 copied from the OEM adsprpc graph; the secure bank cb9 and the OEM context nodes stay disabled |
 | PD mapper | `senemos-uke-kernel/patches/7.3.0/0028-uke-protection-domain-map.patch` | answers servreg for `msm/cdsp/root_pd` instance 76, matching the tablet's `cdspr.jsn` |
 | Config | `senemos-uke-kernel/configs/uke.config` | FastRPC, PD mapper, PAS, glink, QRTR, QMP as modules |
-| Module loading | `configs/uke.config`, `packaging/native/native.config` | `MODULE_SIG` unset and no forced integrity lockdown, so a vermagic-matching module loads with `insmod`/`modprobe` |
+| Module loading | `configs/uke.config`, `packaging/native/native.config` | `MODULE_SIG_FORCE` unset and no forced integrity lockdown (the lockdown LSM still selects `MODULE_SIG`), so a vermagic-matching module loads with `insmod`/`modprobe` |
 | Firmware and DSP files | `npu/` in this repository | `cdsp.mdt`, `cdsp.b*`, `cdsp_dtb.*`, `fastrpc_shell_unsigned_3`, v73 HTP skels |
 | Bring-up policy | `npu/udev`, `npu/systemd`, `npu/modules-load.d` | module load, `/dev/fastrpc-cdsp` access, unsigned-PD shell |
 

@@ -153,10 +153,9 @@ jobs:
             build/ci-*/*-pair/fedora_boot.img
             build/ci-*/*-pair/userdata.img
             build/ci-*/*-pair/SHA256SUMS
+            build/ci-*/*-pair/boot.config
+            build/ci-*/*-pair/manifest.json
             build/ci-*/status.json
-            build/ci-*/build.log
-            build/release-*/*.tar.zst
-            build/release-*/SHA256SUMS
           if-no-files-found: warn
           compression-level: 0
           retention-days: 14

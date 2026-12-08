@@ -52,8 +52,8 @@ dmesg | grep -iE 'cdsp|fastrpc|q6v5'
 ## Kernel modules from userspace
 
 The kernel is built without module signature enforcement
-(`CONFIG_MODULE_SIG` unset) and without forced integrity lockdown, so a module
-with a matching vermagic loads:
+(`CONFIG_MODULE_SIG_FORCE` unset, forced integrity lockdown removed), so a
+module with a matching vermagic loads:
 
 ```sh
 sudo modprobe my_module
