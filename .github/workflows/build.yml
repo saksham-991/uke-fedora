@@ -86,7 +86,7 @@ jobs:
           autoreconf -is
           ./configure --prefix=/usr --with-systemdsystemunitdir=/usr/lib/systemd/system \
               --with-udevrulesdir=/usr/lib/udev/rules.d
-          make -j"$(nproc)"
+          make -j"$(nproc)" || make -j"$(nproc)" -C src
           mkdir -p "$GITHUB_WORKSPACE/fastrpc-userspace"
           cp -a src/.libs/libadsprpc.so* src/.libs/libcdsprpc.so* src/.libs/libsdsprpc.so* \
               src/.libs/libadsp_default_listener.so* src/.libs/libcdsp_default_listener.so* \

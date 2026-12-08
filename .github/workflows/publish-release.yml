@@ -37,7 +37,7 @@ jobs:
       - name: Stage boot image and split userdata
         run: |
           set -Eeuo pipefail
-          pair=$(find assets -maxdepth 2 -type d -name "${{ inputs.profile }}-pair" | head -n 1)
+          pair=$(find assets -type d -name "${{ inputs.profile }}-pair" | head -n 1)
           [[ -n $pair ]] || { echo "No ${{ inputs.profile }}-pair in the build artifact" >&2; exit 1; }
           [[ -s $pair/fedora_boot.img && -s $pair/userdata.img ]]
           mkdir -p release
