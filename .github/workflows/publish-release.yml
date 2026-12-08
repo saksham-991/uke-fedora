@@ -59,7 +59,7 @@ jobs:
             echo "- Build run: \`${{ inputs.run_id }}\`"
             echo "- Profile: \`${{ inputs.profile }}\`"
             echo "- \`fedora_boot.img\` - boot image (kernel + built-in initramfs)"
-            echo "- \`userdata.img.part-*\` - Fedora rootfs, split into $(( $(wc -l <<< "$parts") )) parts"
+            echo "- \`userdata.img.part-*\` - Fedora rootfs, split into $(( $(wc -l <<< "$parts") )) part(s)"
             echo
             echo "## Assets"
             echo
@@ -71,7 +71,7 @@ jobs:
             echo "## Reassemble userdata"
             echo
             echo '```sh'
-            echo "cat $(tr '\n' ' ' <<< "$parts")> userdata.img"
+            echo "cat $(tr '\n' ' ' <<< "$parts") > userdata.img"
             echo "sha256sum userdata.img"
             echo "# must be $userdata_sha"
             echo '```'
