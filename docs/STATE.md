@@ -33,6 +33,9 @@ only facts.
   boot kernel 7.3.5-47) has a valid AVB hash descriptor; the `kde-uke-20261120`
   boot image has a stale descriptor (cmdline patched after the footer was
   generated), so `avbtool verify_image` fails on it although the footer parses.
+- `check-root-capability.sh` on the extracted Images: `latest-image` carries
+  the root-selector note but not the boot-reset note; `kde-uke-20261120`
+  carries both. Both Images have the ARM64 magic at offset 56.
 - The current `inputs-latest` kernel RPM (`7.3.5-47.fc46`) embeds a config with
   every NPU driver enabled as a module (`QCOM_FASTRPC`, `QCOM_Q6V5_PAS`,
   `QCOM_PD_MAPPER`, glink, QRTR, QMP) but also `MODULE_SIG_FORCE=y` and
