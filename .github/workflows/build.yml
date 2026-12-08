@@ -83,7 +83,8 @@ jobs:
           git clone https://github.com/qualcomm/fastrpc.git "$src"
           git -C "$src" checkout cee3789f0dad7238908acf3c6fded7d17a71ba6a
           cd "$src"
-          autoreconf -is
+          mkdir -p m4
+          autoreconf -fiv
           ./configure --prefix=/usr --with-systemdsystemunitdir=/usr/lib/systemd/system \
               --with-udevrulesdir=/usr/lib/udev/rules.d
           make -j"$(nproc)" || make -j"$(nproc)" -C src
