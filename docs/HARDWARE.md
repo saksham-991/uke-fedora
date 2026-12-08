@@ -42,6 +42,7 @@ firmware bring-up before it can be tested.
 | Reboot | verified | works | — |
 | Shutdown | partial | can hang or reboot | — |
 | zram swap | verified | `zram-generator`, `CONFIG_ZRAM=m` | — |
+| Hexagon v73 NPU (CDSP) | untested | kernel CDSP PAS, FastRPC and PD mapper support added; CDSP firmware, shell and skels packaged in the image | boot the image, check `/dev/fastrpc-cdsp`, `uke-npu status` and the DSP shell; a Linux FastRPC client for the HTP runtime is still needed |
 | Boot reliability | verified | issue #8 closed | reporter tablet fault, not the port |
 
 ## Notes for bring-up work
@@ -60,6 +61,17 @@ firmware bring-up before it can be tested.
 - **Boot loop**: userspace does not write `boot_a`; the fastboot fallback is an
   ABL-side decision (slot or boot-attempt state) or repeated boot failures.
 - **External display**: DP alt mode stack in `fix/usb-c-display-alt-mode` branch; needs device validation.
+
+- **Hexagon v73 NPU (CDSP)**: the CDSP at `0x32300000` boots through PAS
+  (`qcom,cliffs-cdsp-pas`, firmware `cdsp.mdt`/`cdsp_dtb.mdt`), the OEM
+  `adsprpc` graph is translated to `qcom,fastrpc` with label `cdsp`, and the PD
+  mapper answers `msm/cdsp/root_pd` (instance 76, as in the tablet's
+  `cdspr.jsn`). The image carries the CDSP firmware, `fastrpc_shell_unsigned_3`
+  and the v73 HTP skels under `/usr/share/uke-npu`, with a udev rule and
+  `uke-npu-shell.service`. `uke-npu status` reports the kernel side. The Android
+  HTP runtime uses the bionic `libcdsprpc.so`, which does not run on Fedora; a
+  glibc FastRPC client (for example hexagonrpc-based) is the remaining
+  userspace piece.
 
 ## Verification commands
 

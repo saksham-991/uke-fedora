@@ -16,7 +16,39 @@ database. Read the log for skipped or reused stages before trusting a cache hit.
 
 ## 2. Package
 
-Use the release packager instead of hand-picking files from a pair directory:
+The current prerelease flow publishes the raw pair instead of an archive: the
+[`publish-release.yml`](../.github/workflows/publish-release.yml) workflow takes
+a build run id, a tag and a profile, stages `fedora_boot.img`, splits
+`userdata.img` into 1500 MiB parts (GitHub rejects assets of 2 GiB and more) and
+creates a **prerelease**.
+
+```sh
+gh workflow run publish-release.yml -R saksham-991/uke-fedora --ref main \
+    -f run_id=<build run id> -f tag=<tag> -f profile=kde
+```
+
+The release notes carry the reassembly step; never rejoin inside the workflow:
+
+```sh
+cat userdata.img.part-00 userdata.img.part-01 ... > userdata.img
+sha256sum userdata.img   # compare with USERDATA-FULL.sha256
+```
+
+`fedora_boot.img` is a 96 MiB Android v4 boot image with an unsigned AVB hash
+footer (`--algorithm NONE`) copied from the reviewed stock template: same salt
+(stock boot SHA-256), rollback index and AVB properties. Verify before flashing:
+
+```sh
+python3 avbtool.py info_image --image fedora_boot.img
+cp fedora_boot.img boot.img
+python3 avbtool.py verify_image --image boot.img   # avbtool resolves boot.img
+```
+
+A boot image whose cmdline or kernel was changed after the footer was added has
+a stale hash descriptor and fails `verify_image` even though the footer parses.
+
+The older archive flow with `tools/package-release.sh` still exists for
+per-profile `tar.zst` archives:
 
 ```sh
 ./uke-fedora-builder/tools/package-release.sh --tag <tag> --output build/release-<tag> \

@@ -1,9 +1,38 @@
 # State
 
-Updated: 2026-11-11 (documentation pass, then the kernel `%prep` fix). Verify
+Updated: 2026-12-09 (NPU/CDSP kernel exposure on branch `NPU-FIX`). Verify
 with commands before relying on it; update this file at the end of every
 session. Long history and decisions live in the private notes; this file records
 only facts.
+
+## NPU / CDSP exposure (2026-12-09)
+
+- Branch `NPU-FIX` in the umbrella, kernel, builder and hardware-support
+  forks. Kernel submodule commit `827de3a5` adds the CDSP PAS identity
+  (`qcom,cliffs-cdsp-pas`, PAS 18, DTB PAS 0x25, CX/MX/NSP proxy rails) in
+  `patches/boot/0063-cliffs-cdsp-pas.patch` and translates the OEM CDSP
+  FastRPC graph to `qcom,fastrpc` (label `cdsp`) in `src/boot/uke-abl.c`.
+- The translation was checked on the tablet's dumped ABL FDT by compiling
+  `tests/abl-dt-check.cpp` plus `uke-abl.c` against libfdt: result
+  `Uke DT admitted`, with 11 CDSP compute banks (cb1-8, cb15-17) and the
+  secure bank cb9 excluded.
+- `configs/uke.config` now requests FastRPC, PD mapper, PAS, glink, QRTR and
+  QMP. A local kconfig merge (`arm64-qcom` + `uke` + `fedora`) resolves every
+  added symbol, including `QCOM_FASTRPC=m`, `QCOM_Q6V5_PAS=m`,
+  `QCOM_PD_MAPPER=m`.
+- `packaging/native/native.config` and the hardening contract no longer force
+  integrity lockdown, so user-built modules can be loaded. `MODULE_SIG` stays
+  unset.
+- The image carries CDSP firmware (`cdsp.mdt`, `cdsp.b*`, `cdsp_dtb.*`),
+  `fastrpc_shell_unsigned_3`, the v73 HTP skels and `/usr/local/sbin/uke-npu`
+  from the umbrella `npu/` directory (hashes in `npu/BLOBS.sha256`).
+- Not verified: booting this image on the tablet, the DSP shell PD, and NPU
+  inference. The Android HTP runtime needs the bionic `libcdsprpc.so`; a glibc
+  FastRPC client is still missing.
+- Release verification of the previous images: `latest-image` (prerelease,
+  boot kernel 7.3.5-47) has a valid AVB hash descriptor; the `kde-uke-20261120`
+  boot image has a stale descriptor (cmdline patched after the footer was
+  generated), so `avbtool verify_image` fails on it although the footer parses.
 
 ## Upstream and forks
 
