@@ -33,6 +33,20 @@ only facts.
   boot kernel 7.3.5-47) has a valid AVB hash descriptor; the `kde-uke-20261120`
   boot image has a stale descriptor (cmdline patched after the footer was
   generated), so `avbtool verify_image` fails on it although the footer parses.
+- The current `inputs-latest` kernel RPM (`7.3.5-47.fc46`) embeds a config with
+  every NPU driver enabled as a module (`QCOM_FASTRPC`, `QCOM_Q6V5_PAS`,
+  `QCOM_PD_MAPPER`, glink, QRTR, QMP) but also `MODULE_SIG_FORCE=y` and
+  `LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y`, which refuse unsigned user modules.
+  The NPU-FIX build removes both while keeping the lockdown LSM available.
+- The `kde-uke-20261120` rootfs (kernel `7.3.1-107`, verified read-only with
+  debugfs on the rejoined userdata image) carries ADSP firmware only
+  (`adsp.*`, `adsp_dtb.*`), no CDSP firmware; it has `fastrpc`, `q6v5_pas`,
+  `pd_mapper` and glink as modules, `MODULE_SIG=y` without `MODULE_SIG_FORCE`
+  and `LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y`. Its boot Image and modules both
+  report `7.3.1-107`.
+- The KDE release userdata parts (`part-00..02`) rejoin with `cat` to exactly
+  `b642e76e3bd39f5469a304171aa054ee33725417cb412899108d5ebac5fbfc34`
+  (4370680384 bytes, Android sparse, 8 GiB logical ext4 `UKE_LINUX`).
 
 ## Upstream and forks
 

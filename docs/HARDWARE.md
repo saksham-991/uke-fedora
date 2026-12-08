@@ -71,7 +71,7 @@ firmware bring-up before it can be tested.
   `uke-npu-shell.service`. `uke-npu status` reports the kernel side. The Android
   HTP runtime uses the bionic `libcdsprpc.so`, which does not run on Fedora; a
   glibc FastRPC client (for example hexagonrpc-based) is the remaining
-  userspace piece.
+  userspace piece. Details and verification commands: [NPU.md](NPU.md).
 
 ## Verification commands
 

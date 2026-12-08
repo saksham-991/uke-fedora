@@ -73,6 +73,26 @@ jobs:
           sudo chmod +x /usr/local/bin/avbtool
           avbtool --help >/dev/null
 
+      - name: Build FastRPC userspace (best effort)
+        continue-on-error: true
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get install -y autoconf automake libtool pkg-config libyaml-dev libbsd-dev
+          src="$RUNNER_TEMP/fastrpc-src"
+          rm -rf "$src"
+          git clone https://github.com/qualcomm/fastrpc.git "$src"
+          git -C "$src" checkout cee3789f0dad7238908acf3c6fded7d17a71ba6a
+          cd "$src"
+          autoreconf -is
+          ./configure --prefix=/usr --with-systemdsystemunitdir=/usr/lib/systemd/system \
+              --with-udevrulesdir=/usr/lib/udev/rules.d
+          make -j"$(nproc)"
+          mkdir -p "$GITHUB_WORKSPACE/fastrpc-userspace"
+          cp -a src/.libs/libadsprpc.so* src/.libs/libcdsprpc.so* src/.libs/libsdsprpc.so* \
+              src/.libs/libadsp_default_listener.so* src/.libs/libcdsp_default_listener.so* \
+              "$GITHUB_WORKSPACE/fastrpc-userspace/"
+          ls -la "$GITHUB_WORKSPACE/fastrpc-userspace"
+
       - name: Apply CI overlay to pinned components
         run: |
           mkdir -p uke-fedora-builder/build/cache

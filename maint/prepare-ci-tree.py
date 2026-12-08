@@ -202,15 +202,36 @@ def main():
     npu_block = (
         '# Hexagon v73 NPU (CDSP) runtime inputs and policy.\n'
         'for f in "$here/../npu/firmware"/*; do sudo install -Dm644 "$f" "$output/root/usr/lib/firmware/${f##*/}"; done\n'
-        'for f in "$here/../npu/dsp/cdsp"/*; do sudo install -Dm644 "$f" "$output/root/usr/share/uke-npu/dsp/cdsp/${f##*/}"; done\n'
+        'for f in "$here/../npu/dsp/cdsp"/*; do\n'
+        '    sudo install -Dm644 "$f" "$output/root/usr/share/uke-npu/dsp/cdsp/${f##*/}"\n'
+        '    sudo install -Dm644 "$f" "$output/root/usr/lib/dsp/cdsp/${f##*/}"\n'
+        'done\n'
         'sudo install -Dm755 "$here/../npu/scripts/uke-npu" "$output/root/usr/local/sbin/uke-npu"\n'
-        'sudo install -Dm644 "$here/../npu/systemd/uke-npu-shell.service" '
-        '"$output/root/usr/lib/systemd/system/uke-npu-shell.service"\n'
-        'sudo install -Dm644 "$here/../npu/udev/70-uke-npu.rules" '
-        '"$output/root/usr/lib/udev/rules.d/70-uke-npu.rules"\n'
         'sudo install -Dm644 "$here/../npu/modules-load.d/uke-npu.conf" '
         '"$output/root/etc/modules-load.d/uke-npu.conf"\n'
     )
+    # With the open FastRPC userspace library in the image, the library owns the
+    # protection domain. Otherwise hexagonrpcd creates the unsigned-PD shell.
+    fastrpc_userspace = ROOT / "fastrpc-userspace"
+    npu_block += (
+        'sudo install -Dm644 "$here/../npu/udev/70-uke-npu.rules" '
+        '"$output/root/usr/lib/udev/rules.d/70-uke-npu.rules"\n'
+    )
+    if fastrpc_userspace.is_dir() and any(fastrpc_userspace.iterdir()):
+        npu_block += (
+            'for f in "$here/../fastrpc-userspace"/*; do sudo install -Dm755 "$f" "$output/root/usr/lib64/${f##*/}"; done\n'
+            'sudo install -d -m755 "$output/root/usr/lib/dsp/cdsp"\n'
+        )
+        print("FastRPC userspace libraries are installed into the image")
+    else:
+        npu_block += (
+            'sudo install -Dm644 "$here/../npu/systemd/uke-npu-shell.service" '
+            '"$output/root/usr/lib/systemd/system/uke-npu-shell.service"\n'
+            'sudo install -d -m755 "$output/root/etc/systemd/system/multi-user.target.wants"\n'
+            'sudo ln -sf /usr/lib/systemd/system/uke-npu-shell.service '
+            '"$output/root/etc/systemd/system/multi-user.target.wants/uke-npu-shell.service"\n'
+        )
+        print("FastRPC userspace not built; the image uses the hexagonrpcd shell service")
     replace_once(f"{builder}/build-rootfs.sh", npu_anchor, npu_block + npu_anchor, writes)
 
     # Keep the privacy audit honest: the NPU payload is OEM firmware, not a
