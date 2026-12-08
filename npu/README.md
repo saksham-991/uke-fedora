@@ -27,6 +27,7 @@ evaluation image, not a public firmware admission.
 | `/usr/lib/firmware/cdsp.mdt`, `cdsp.b*` | CDSP PAS firmware (remoteproc) |
 | `/usr/lib/firmware/cdsp_dtb.mdt`, `cdsp_dtb.b*` | CDSP DTB passed to the DSP |
 | `/usr/share/uke-npu/dsp/cdsp/` | DSP library root served by hexagonrpcd |
+| `/usr/lib/dsp/cdsp/` | DSP library root for the upstream FastRPC userspace |
 | `/usr/share/uke-npu/dsp/cdsp/fastrpc_shell_unsigned_3` | unsigned-PD shell |
 | `/usr/libexec/uke-hexagonrpcd` | FastRPC file/shell service (uke-ssc-fileservice) |
 | `/usr/local/sbin/uke-npu` | bring-up helper (`status`, `start`, `shell`, `stop`) |

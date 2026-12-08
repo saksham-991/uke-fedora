@@ -55,8 +55,16 @@ has not been booted on the tablet yet.
 ## Remaining userspace gap
 
 The llama.cpp Snapdragon runtime (`ggml-hexagon`) reaches the NPU through the
-bionic vendor `libcdsprpc.so`, which does not run on Fedora's glibc. The image
-provides the DSP-side inputs (shell, skels) and a FastRPC file service
-(`uke-hexagonrpcd` from `uke-ssc-fileservice`), but a glibc FastRPC client that
-implements the `libcdsprpc` API (or a `ggml-hexagon` build against hexagonrpc)
-is still needed before llama.cpp can run inference on the NPU under Fedora.
+bionic vendor `libcdsprpc.so`, which does not run on Fedora's glibc. The
+upstream open userspace is [qualcomm/fastrpc](https://github.com/qualcomm/fastrpc)
+(BSD-3): it builds `libcdsprpc.so` for glibc Linux, supports the upstream kernel
+driver interface and searches `/usr/lib/rfsa/adsp` and `/usr/lib/dsp` for the
+shell and skels. The image CI builds it best-effort and installs it when it
+succeeds; the DSP inputs are installed under `/usr/lib/dsp/cdsp`.
+
+Still missing for llama.cpp inference: a Linux build of `ggml-hexagon`, which
+needs the Hexagon SDK (not publicly downloadable without registration) for its
+HTP interface IDL. The prebuilt v73 HTP kernel (`libggml-htp-v73.so`) is in the
+image, but the host backend must be rebuilt for glibc. Until then the kernel
+exposes the CDSP and FastRPC, and the open userspace library can talk to it,
+but no LLM runtime is ported.

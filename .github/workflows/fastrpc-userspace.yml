@@ -1,0 +1,38 @@
+name: Build FastRPC userspace
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fastrpc:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Build qualcomm/fastrpc
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool pkg-config libyaml-dev libbsd-dev
+          src="$RUNNER_TEMP/fastrpc-src"
+          git clone https://github.com/qualcomm/fastrpc.git "$src"
+          git -C "$src" checkout cee3789f0dad7238908acf3c6fded7d17a71ba6a
+          cd "$src"
+          autoreconf -is
+          ./configure --prefix=/usr --with-systemdsystemunitdir=/usr/lib/systemd/system \
+              --with-udevrulesdir=/usr/lib/udev/rules.d
+          make -j"$(nproc)" || make -j"$(nproc)" -C src
+          mkdir -p out
+          cp -a src/.libs/libadsprpc.so* src/.libs/libcdsprpc.so* src/.libs/libsdsprpc.so* \
+              src/.libs/libadsp_default_listener.so* src/.libs/libcdsp_default_listener.so* out/
+          ls -la out
+      - name: Upload FastRPC userspace
+        uses: actions/upload-artifact@v4
+        with:
+          name: fastrpc-userspace
+          path: |
+            ${{ runner.temp }}/fastrpc-src/out/*
+          if-no-files-found: error
+          retention-days: 14
