@@ -1,0 +1,14 @@
+[Unit]
+Description=Uke Hexagon v73 NPU FastRPC shell (CDSP unsigned PD)
+After=dev-fastrpc\x2dcdsp.device systemd-modules-load.service
+BindsTo=dev-fastrpc\x2dcdsp.device
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/uke-hexagonrpcd -f /dev/fastrpc-cdsp -d cdsp -c /usr/share/uke-npu/dsp/cdsp/fastrpc_shell_unsigned_3 -R /usr/share/uke-npu
+Restart=on-failure
+RestartSec=2
+DeviceAllow=/dev/fastrpc-cdsp rw
+
+[Install]
+WantedBy=multi-user.target

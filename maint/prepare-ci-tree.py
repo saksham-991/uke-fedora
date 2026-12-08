@@ -195,6 +195,28 @@ def main():
         "if [[ $copr == 1 ]]; then\n",
         writes)
 
+    # Hexagon v73 NPU (CDSP): firmware, DSP shell/skels and bring-up policy.
+    # The kernel side (CDSP PAS, FastRPC translation, PD mapper) is in the
+    # pinned kernel submodule; these files are the signed OEM runtime inputs.
+    npu_anchor = 'hwdb_image=$(bash "$here/src/image/ensure-hwdb-image.sh" "$container")\n'
+    npu_block = (
+        '# Hexagon v73 NPU (CDSP) runtime inputs and policy.\n'
+        'for f in "$here/../npu/firmware"/*; do sudo install -Dm644 "$f" "$output/root/usr/lib/firmware/${f##*/}"; done\n'
+        'for f in "$here/../npu/dsp/cdsp"/*; do sudo install -Dm644 "$f" "$output/root/usr/share/uke-npu/dsp/cdsp/${f##*/}"; done\n'
+        'for f in "$here/../npu/dsp"/*.so; do sudo install -Dm644 "$f" "$output/root/usr/share/uke-npu/dsp/${f##*/}"; done\n'
+        'sudo install -Dm755 "$here/../npu/scripts/uke-npu" "$output/root/usr/local/sbin/uke-npu"\n'
+        'sudo install -Dm644 "$here/../npu/systemd/uke-npu-shell.service" '
+        '"$output/root/usr/lib/systemd/system/uke-npu-shell.service"\n'
+        'sudo install -Dm644 "$here/../npu/udev/70-uke-npu.rules" '
+        '"$output/root/usr/lib/udev/rules.d/70-uke-npu.rules"\n'
+        'sudo install -Dm644 "$here/../npu/modules-load.d/uke-npu.conf" '
+        '"$output/root/etc/modules-load.d/uke-npu.conf"\n'
+    )
+    replace_once(f"{builder}/build-rootfs.sh", npu_anchor, npu_block + npu_anchor, writes)
+
+    # Keep the privacy audit honest: the NPU payload is OEM firmware, not a
+    # private host path. It is rejected only if it carries real host paths.
+
     # One KMS device for both display and GPU.
     replace_once(f"{kernel}/packaging/native/native.config",
                  " msm.separate_gpu_kms=1", "", writes)

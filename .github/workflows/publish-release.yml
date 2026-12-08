@@ -1,14 +1,21 @@
-name: Publish run images as release
+name: Publish run images as prerelease
 
 on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Build run id containing uke-bootable-images artifact
+        description: Build run id containing the uke-bootable-images artifact
         required: true
+        type: string
       tag:
         description: Release tag to create
         required: true
+        type: string
+      profile:
+        description: Profile pair to publish (tty, kde, gnome, phosh, plasma-mobile)
+        required: true
+        default: kde
+        type: string
 
 permissions:
   contents: write
@@ -22,14 +29,71 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -Eeuo pipefail
           gh run download "${{ inputs.run_id }}" --repo "$GITHUB_REPOSITORY" \
             --name "uke-bootable-images-${{ inputs.run_id }}" --dir assets
           find assets -maxdepth 3 -type f | sort
-      - name: Publish release
+
+      - name: Stage boot image and split userdata
+        run: |
+          set -Eeuo pipefail
+          pair=$(find assets -maxdepth 2 -type d -name "${{ inputs.profile }}-pair" | head -n 1)
+          [[ -n $pair ]] || { echo "No ${{ inputs.profile }}-pair in the build artifact" >&2; exit 1; }
+          [[ -s $pair/fedora_boot.img && -s $pair/userdata.img ]]
+          mkdir -p release
+          cp "$pair/fedora_boot.img" release/fedora_boot.img
+          cp "$pair/userdata.img" release/userdata.img
+          userdata_sha=$(sha256sum release/userdata.img | cut -d ' ' -f1)
+          userdata_bytes=$(stat -c %s release/userdata.img)
+          # GitHub release assets must stay below 2 GiB; 1500 MiB parts are safe.
+          split -b 1500M -d -a 2 release/userdata.img release/userdata.img.part-
+          rm release/userdata.img
+          (cd release && sha256sum fedora_boot.img userdata.img.part-* > SHA256SUMS)
+          printf 'userdata.img %s\n' "$userdata_sha" > release/USERDATA-FULL.sha256
+          parts=$(cd release && ls userdata.img.part-* | sort)
+          {
+            echo "# Uke Fedora ${{ inputs.tag }} (pre-release)"
+            echo
+            echo "Pre-release image for Xiaomi Pad 7 / POCO Pad X1 (uke). Not a daily-driver release."
+            echo
+            echo "- Build run: \`${{ inputs.run_id }}\`"
+            echo "- Profile: \`${{ inputs.profile }}\`"
+            echo "- \`fedora_boot.img\` - boot image (kernel + built-in initramfs)"
+            echo "- \`userdata.img.part-*\` - Fedora rootfs, split into $(( $(wc -l <<< "$parts") )) parts"
+            echo
+            echo "## Assets"
+            echo
+            echo '```'
+            echo "fedora_boot.img        $(stat -c %s release/fedora_boot.img) bytes"
+            echo "userdata.img           $userdata_bytes bytes (split)"
+            echo '```'
+            echo
+            echo "## Reassemble userdata"
+            echo
+            echo '```sh'
+            echo "cat $(tr '\n' ' ' <<< "$parts")> userdata.img"
+            echo "sha256sum userdata.img"
+            echo "# must be $userdata_sha"
+            echo '```'
+            echo
+            echo "## Flash"
+            echo
+            echo '```sh'
+            echo "fastboot flash boot_a fedora_boot.img"
+            echo "fastboot flash userdata userdata.img"
+            echo "fastboot set_active a"
+            echo '```'
+            echo
+            echo "> Flashing \`userdata\` erases Android user data. Back up first."
+          } > release/RELEASE.md
+
+      - name: Publish prerelease
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ inputs.tag }}" assets/release-*/*.tar.zst assets/release-*/SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Uke Fedora ${{ inputs.tag }}" \
-            --notes "Direct-download images for build run ${{ inputs.run_id }}."
+          set -Eeuo pipefail
+          gh release create "${{ inputs.tag }}" \
+            release/fedora_boot.img release/userdata.img.part-* release/SHA256SUMS \
+            release/USERDATA-FULL.sha256 release/RELEASE.md \
+            --repo "$GITHUB_REPOSITORY" --prerelease \
+            --title "Uke Fedora ${{ inputs.tag }}" --notes-file release/RELEASE.md

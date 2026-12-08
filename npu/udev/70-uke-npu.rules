@@ -1,0 +1,4 @@
+# Hexagon v73 NPU (CDSP) FastRPC nodes: grant the logged-in user access and
+# start the unsigned-PD shell once the CDSP glink edge is up.
+SUBSYSTEM=="misc", KERNEL=="fastrpc-cdsp", TAG+="uaccess", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uke-npu-shell.service"
+SUBSYSTEM=="misc", KERNEL=="fastrpc-cdsp-secure", TAG+="uaccess"

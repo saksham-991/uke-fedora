@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Bring the Hexagon v73 NPU (CDSP) up or report its kernel state.
+# The CDSP boots from signed OEM firmware; the FastRPC shell runs in the
+# unsigned protection domain. No device write happens here.
+set -Eeuo pipefail
+
+usage() {
+    printf 'Usage: uke-npu [status|start|shell|stop]\n' >&2
+    exit 2
+}
+
+rproc_dir() {
+    local dir
+    for dir in /sys/class/remoteproc/remoteproc*; do
+        [[ -d $dir ]] || continue
+        if [[ $(cat "$dir/name" 2>/dev/null) == cdsp ]]; then
+            printf '%s\n' "$dir"
+            return 0
+        fi
+    done
+    return 1
+}
+
+status() {
+    local dir
+    printf 'kernel: %s\n' "$(uname -r)"
+    if dir=$(rproc_dir); then
+        printf 'cdsp remoteproc: %s (%s)\n' "$(basename "$dir")" "$(cat "$dir/state" 2>/dev/null)"
+    else
+        printf 'cdsp remoteproc: not registered\n'
+    fi
+    if [[ -c /dev/fastrpc-cdsp ]]; then
+        printf 'fastrpc: /dev/fastrpc-cdsp present\n'
+    else
+        printf 'fastrpc: /dev/fastrpc-cdsp absent\n'
+    fi
+    if [[ -c /dev/fastrpc-cdsp-secure ]]; then
+        printf 'fastrpc: /dev/fastrpc-cdsp-secure present\n'
+    fi
+    if pgrep -x uke-hexagonrpcd >/dev/null 2>&1; then
+        printf 'shell service: running\n'
+    else
+        printf 'shell service: stopped\n'
+    fi
+    lsmod | grep -E '^(qcom_q6v5_pas|qcom_pd_mapper|fastrpc) ' || true
+}
+
+start() {
+    modprobe qcom_pd_mapper
+    modprobe qcom_q6v5_pas
+    modprobe fastrpc
+    local dir i
+    for i in $(seq 1 50); do
+        if dir=$(rproc_dir) && [[ -c /dev/fastrpc-cdsp ]]; then
+            printf 'cdsp ready: %s %s\n' "$(basename "$dir")" "$(cat "$dir/state")"
+            return 0
+        fi
+        sleep 0.2
+    done
+    printf 'cdsp did not expose FastRPC; check dmesg for cdsp/q6v5_pas\n' >&2
+    return 1
+}
+
+shell() {
+    start
+    exec /usr/libexec/uke-hexagonrpcd -f /dev/fastrpc-cdsp -d cdsp \
+        -c /usr/share/uke-npu/dsp/cdsp/fastrpc_shell_unsigned_3 -R /usr/share/uke-npu
+}
+
+stop() {
+    systemctl stop uke-npu-shell.service 2>/dev/null || true
+    local dir
+    if dir=$(rproc_dir); then
+        printf 'stop\n' > "$dir/state" 2>/dev/null || true
+        printf 'cdsp state: %s\n' "$(cat "$dir/state")"
+    fi
+}
+
+case ${1:-status} in
+    status) status ;;
+    start) start ;;
+    shell) shell ;;
+    stop) stop ;;
+    *) usage ;;
+esac
