@@ -203,7 +203,6 @@ def main():
         '# Hexagon v73 NPU (CDSP) runtime inputs and policy.\n'
         'for f in "$here/../npu/firmware"/*; do sudo install -Dm644 "$f" "$output/root/usr/lib/firmware/${f##*/}"; done\n'
         'for f in "$here/../npu/dsp/cdsp"/*; do sudo install -Dm644 "$f" "$output/root/usr/share/uke-npu/dsp/cdsp/${f##*/}"; done\n'
-        'for f in "$here/../npu/dsp"/*.so; do sudo install -Dm644 "$f" "$output/root/usr/share/uke-npu/dsp/${f##*/}"; done\n'
         'sudo install -Dm755 "$here/../npu/scripts/uke-npu" "$output/root/usr/local/sbin/uke-npu"\n'
         'sudo install -Dm644 "$here/../npu/systemd/uke-npu-shell.service" '
         '"$output/root/usr/lib/systemd/system/uke-npu-shell.service"\n'

@@ -1,15 +1,16 @@
+029f2108e2457eec24c5e7537ce24298800837df3860c976768a198d0bd11a92  ./README.md
 0f3c05d4e36f7b973d3ce8d2f36b99e5bfd5faec2d1c59b50b6befddb8cb821a  ./dsp/cdsp/fastrpc_shell_3
 6d61152a5fe5932e3ef80223d55f610ad098f64510b0a0eb03c3a2ce73da32f1  ./dsp/cdsp/fastrpc_shell_unsigned_3
+e3ae29314507fe5edb16c2d0b75dafe97f85429f40a8784d987726e345b15943  ./dsp/cdsp/libQnnHtpV73Skel.so
+fd4e2173a96bc38403639f256cec855b190d8979e75ca42de5e15c0ef85d4c6e  ./dsp/cdsp/libSnpeHtpV73Skel.so
 6050f67f1416a69a81d3b7f34fa4ccdca139d8c752a24698a7fd679bf418b90f  ./dsp/cdsp/libc++.so.1
 934f8039214f15b1a692a2278909a9468f1b5561affafbf60efb96e158583563  ./dsp/cdsp/libc++abi.so.1
+d6c1f7bac2d16bc5912a046901dfb4e0bd9bc0d8788a56d6384b195cf3ac683b  ./dsp/cdsp/libggml-htp-v73.so
 f46b201bba0ec664ff612b17c2f84174a831a64ff48aa4913bc89c13633a2244  ./dsp/cdsp/libstabilitydomain_skel.so
 86270b89e4272161ed12cf474ef2df92ffbc1368e9d3b1c20e34bbf98d3bb3e3  ./dsp/cdsp/libsysmondomain_skel.so
 cce907d01682f8d5aed82ac862b4a2735ed15c1587ec3cc200cecd1c80a5a57a  ./dsp/cdsp/libsysmondspload_skel.so
 15128219362cf449dd02ec6e1adee70e4ed5b9af625da07aeeaa93474f553931  ./dsp/cdsp/libsysmonhvxthrottle_skel.so
 3f14705f579ecb84bba787a3309b27b8171f7b085ef5488f65ccf8018783949f  ./dsp/cdsp/libsysmonquery_skel.so
-e3ae29314507fe5edb16c2d0b75dafe97f85429f40a8784d987726e345b15943  ./dsp/libQnnHtpV73Skel.so
-fd4e2173a96bc38403639f256cec855b190d8979e75ca42de5e15c0ef85d4c6e  ./dsp/libSnpeHtpV73Skel.so
-d6c1f7bac2d16bc5912a046901dfb4e0bd9bc0d8788a56d6384b195cf3ac683b  ./dsp/libggml-htp-v73.so
 862e2e9528ba48ea658ea190d668910e6683c1ee97c63c6f05832fcd97207221  ./firmware/cdsp.b00
 9be17ec22ee562eee6ab2890494ec2cbabcb900db05e119a557de99b4d17eece  ./firmware/cdsp.b01
 0f56a959e1e797abbbe8ca1bdd30530cb70a1e9f24c9f57de549813293d6a7ae  ./firmware/cdsp.b02
@@ -30,3 +31,7 @@ e4396dcd9bb9bc847f8429f8c1be9dfc706bead48262400cc35b8ab89a452288  ./firmware/cds
 33e44907f85205cf77d9e445394feb00c65f4d446cbd90a8f4991e56c608e629  ./firmware/cdsp_dtb.b01
 39cbd1fb7b45dfc60bd22127a20c4e48906bc38b7bf9eff05e81e000b89f0636  ./firmware/cdsp_dtb.b02
 a1e15df99f6e00cbae39f6192d05d451b5ddeb7a83535e44a09d1601909e6a24  ./firmware/cdsp_dtb.mdt
+074c6191e526c2e329367b831f04bdec2ff88021816b26e63b0c81a34df5ca48  ./modules-load.d/uke-npu.conf
+49455261d532551e9c24871683e407a84b74041f6541d2a3b70cc3a63a3fdca2  ./scripts/uke-npu
+d4b71fd9baeb530a36fe430d3a5245418922af65dc06b20f1950b148492a365c  ./systemd/uke-npu-shell.service
+b800794af57d18ff33627cc082f0682c2f3976793db4b4353dfe31d716a410bd  ./udev/70-uke-npu.rules
