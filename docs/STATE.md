@@ -37,6 +37,14 @@ only facts.
 - `check-root-capability.sh` on the extracted Images: `latest-image` carries
   the root-selector note but not the boot-reset note; `kde-uke-20261120`
   carries both. Both Images have the ARM64 magic at offset 56.
+- NPU-FIX build `48148047767` (kernel release `7.3.1-107`) succeeded in 1h00m.
+  Its KDE boot image (`3f479edf...`, kernel 70789632 bytes, ramdisk 0,
+  cmdline `senemos.root=userdata`) has a valid AVB hash descriptor
+  (`avbtool verify_image` passes, salt = stock boot hash, rollback index
+  1788220800) and both the root and reset capability notes. Its userdata
+  contains the CDSP firmware, the DSP shell/skels, `fastrpc.ko`,
+  `qcom_q6v5_pas.ko`, `qcom_pd_mapper.ko`, with `MODULE_SIG_FORCE` unset and
+  `LOCK_DOWN_KERNEL_FORCE_INTEGRITY` unset.
 - The current `inputs-latest` kernel RPM (`7.3.5-47.fc46`) embeds a config with
   every NPU driver enabled as a module (`QCOM_FASTRPC`, `QCOM_Q6V5_PAS`,
   `QCOM_PD_MAPPER`, glink, QRTR, QMP) but also `MODULE_SIG_FORCE=y` and
