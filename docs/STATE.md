@@ -1,6 +1,6 @@
 # State
 
-Updated: 2026-11-11 (documentation pass, then the kernel `%prep` fix). Verify
+Updated: 2026-12-09 (component audit fixes; umbrella workflows hardened). Verify
 with commands before relying on it; update this file at the end of every
 session. Long history and decisions live in the private notes; this file records
 only facts.
@@ -21,6 +21,36 @@ rebased component forks; patches are exported for review only. See
 
 Verify with `git submodule status` and `git ls-tree HEAD -- <component>`; compare
 the worktree head with the recorded gitlink before moving a pointer.
+
+## Component audit fixes (2026-12-09)
+
+Small, focused fixes landed on the component forks' `main` branches; the
+umbrella gitlinks below are intentionally **unchanged** — per the flow in
+AGENTS.md, this umbrella should update its pins in a separate, reviewed
+change after these are accepted:
+
+- senemos-uke-kernel: orphaned camera WIP patches 0128/0129 had wrong
+  provenance (upstream maintainer `From:` on 0128, fabricated index line,
+  no patch headers on 0129, SID macro used across translation units).
+  Headers/provenance fixed in place; both patches remain outside the
+  series (`patch_count := 127`) pending on-hardware camera validation.
+  Dispatch workflow container/actions pinned.
+- uke-linux-hardware-support (uke-sensors): srpm recipes no longer
+  hardcode `/work/uke-linux-hardware-support/...` (they use their computed
+  `$$top`), and `uke-touchscreen.spec` uses the systemd rpm macros again
+  instead of raw `systemctl` calls. Release 19.
+- uke-fedora-builder: unchanged (fork main already identical to
+  linuxgamer/uke-fedora-builder).
+
+Umbrella workflows (this commit): contents permissions reduced to read
+where no release is written, actions pinned by SHA, avbtool pinned to an
+exact AOSP revision with sha256 verification, cache trees chowned instead
+of `chmod -R 777`, empty image artifacts are errors, and the build
+concurrency group no longer includes the SHA (it never serialized).
+Checks not run on this host: `make validate`/`check-pins` need
+make/jq/rpmspec/dtc/clang (absent here); component CI was dispatched
+instead. No image build, boot test or device test is claimed for these
+changes.
 
 ## Baseline CI image build success (2026-11-14)
 

@@ -29,6 +29,8 @@ Status: `todo`, `in progress`, `blocked`, `done`.
 | B19 | P3 | Small tooling nits | todo | `tools/export-patches.sh --help` prints `mkdir` usage; root `.gitignore` still ignores `/tests`, `/scripts`, `/manifests`, a trap for repo-level tooling; consider installation hints in `tools/check-dev-env.sh` for the Fedora-era toolchain. |
 | B23 | P1 | Desktop defaults and owner autologin | done | CI overlay now installs the English locale, Noto symbol/emoji/CJK fonts and `power-profiles-daemon`, enables the power profile service, and pre-creates `saksham` (wheel, password `fedora`) with GDM autologin for KDE and GNOME. Validated with `maint/prepare-ci-tree.py --check` and `bash -n` on the generated builder scripts. |
 
+| B24 | P1 | Audit fixes: component mains + umbrella workflows | done | 2026-12-09: senemos camera patch provenance/format (still orphaned WIP, not in series); uke-sensors srpm paths and touchscreen systemd macros; umbrella workflow pinning/permissions/avbtool verification. Umbrella gitlinks intentionally unchanged pending pin review; local `make validate` not run (missing host tools), CI dispatched. No image/device test claimed. |
+
 ## Next
 
 B2 is two minutes and unblocks the COPR rebuild of the fixed kernel (B1). B3 and

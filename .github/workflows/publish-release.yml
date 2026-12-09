@@ -21,15 +21,18 @@ jobs:
       - name: Download artifacts from the build run
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
         run: |
-          gh run download "${{ inputs.run_id }}" --repo "$GITHUB_REPOSITORY" \
-            --name "uke-bootable-images-${{ inputs.run_id }}" --dir assets
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "uke-bootable-images-${RUN_ID}" --dir assets
           find assets -maxdepth 3 -type f | sort
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ inputs.run_id }}
         run: |
-          gh release create "${{ inputs.tag }}" assets/release-*/*.tar.zst assets/release-*/SHA256SUMS \
+          gh release create "$RELEASE_TAG" assets/release-*/*.tar.zst assets/release-*/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Uke Fedora ${{ inputs.tag }}" \
-            --notes "Direct-download images for build run ${{ inputs.run_id }}."
+            --title "Uke Fedora ${RELEASE_TAG}" \
+            --notes "Direct-download images for build run ${RUN_ID}."
