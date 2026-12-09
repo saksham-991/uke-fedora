@@ -13,10 +13,9 @@ Restart=always
 RestartSec=2s
 TimeoutStopSec=10s
 SyslogIdentifier=nanosic-idle-rebind
-# Optional tuning (defaults: early=150s, deadline=180s, idle-gap=2s).
-#Environment=NANOSIC_EARLY_SEC=270
-#Environment=NANOSIC_DEADLINE_SEC=285
-#Environment=NANOSIC_IDLE_GAP_SEC=1.5
+# Optional tuning (defaults: window=180s, idle-gap=1.5s).
+# nanosic-rebind.timer cadence instead:
+#Environment=NANOSIC_WINDOW_SEC=285
 
 [Install]
 WantedBy=multi-user.target

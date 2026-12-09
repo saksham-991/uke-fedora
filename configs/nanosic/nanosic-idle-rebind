@@ -5,22 +5,29 @@ The MCU stops reporting keys after its MiAuth window expires.  A full I2C
 driver unbind/bind reprobes the MCU and restarts that window, but the probe
 takes ~0.8 s and drops input, so it must be timed to be invisible:
 
-  * for the first EARLY_SEC (150 s) after a (re)bind, do nothing at all --
-    a normal typing pause is never a reason to flicker the keyboard;
-  * after that, the first idle gap of IDLE_GAP_SEC (2.0 s, comfortably
-    longer than the ~0.8 s probe so a resumed keystroke lands after the
-    reprobe) with no key held down triggers the rebind;
-  * at DEADLINE_SEC (180 s) the rebind is forced, keystrokes or not, on
-    EVERY cycle -- a brief reprobe beats a dead keyboard.
+  * a window of WINDOW_SEC (180 s) starts at every (re)bind;
+  * the idle gap required to fire shrinks linearly from IDLE_GAP_SEC
+    (1.5 s, longer than the ~1 s probe so a resumed keystroke usually
+    lands after the reprobe) at the window start to 0 at 180 s, with
+    no key held down -- a race against the deadline: early in the
+    window only a genuine pause fires the rebind, later even a brief
+    pause does.
+
+  Windows run on a fixed 180 s cadence.  Exactly one idle fire per
+  window: after it fires, the rest of the window is quiet however idle
+  you are, and the next search starts at the boundary.  If a window
+  ends with no fire, the rebind is forced at the boundary and a new
+  window starts.  Idle time therefore never causes a rebind loop.
 
 The previous version rebound on the first 1.5 s pause at any moment and
 then skipped the forced rebind on alternate cycles.  Once an idle rebind
 had happened, a user who then typed continuously could go ~360 s -- past
 the MCU window -- with no rebind at all.
 
-Activity is any key/relative/absolute event on the keyboard *or* touchpad
-input devices, so using the touchpad between keystrokes also counts as
-"not idle".  If a real nanosic-authd token daemon is active the rebind is
+Activity is key events on the keyboard input device (the touchpad is
+not watched by default: mouse use between keystrokes must not delay the
+idle rebind into a forced one; pass --touchpad-name "Xiaomi Touchpad"
+to include it).  If a real nanosic-authd token daemon is active the rebind is
 postponed (matching nanosic-rebind): a working token daemon makes the
 reprobe unnecessary and fighting it would only flicker.  A failed bind is
 retried with backoff and then by a self-healing recovery path, so the
@@ -28,9 +35,9 @@ keyboard is never left unbound by a transient sysfs error.  Everything is
 logged to the journal; run with --verbose for the chatty details.
 
 Timing and paths are overridable on the command line or via NANOSIC_*
-environment variables (see --help).  To mirror the 270 s/285 s cadence of
-nanosic-rebind.timer instead, set NANOSIC_EARLY_SEC=270 and
-NANOSIC_DEADLINE_SEC=285 in the unit's [Service] section.
+environment variables (see --help).  For the nanosic-rebind.timer
+cadence instead, set NANOSIC_WINDOW_SEC=285 in the unit's [Service]
+section.
 """
 
 import argparse
@@ -55,10 +62,9 @@ LOG = logging.getLogger("nanosic-idle-rebind")
 DEFAULT_DRIVER_DIR = "/sys/bus/i2c/drivers/nanosic_wn8030"
 DEFAULT_DEVICE = "5-004c"
 DEFAULT_EVENT_NAME = "Xiaomi Keyboard"
-DEFAULT_TOUCHPAD_NAME = "Xiaomi Touchpad"
-DEFAULT_EARLY_SEC = 150.0
-DEFAULT_DEADLINE_SEC = 180.0
-DEFAULT_IDLE_GAP_SEC = 2.0
+DEFAULT_TOUCHPAD_NAME = ""  # opt-in via --touchpad-name
+DEFAULT_WINDOW_SEC = 180.0
+DEFAULT_IDLE_GAP_SEC = 1.5
 DEFAULT_UNBIND_DELAY_SEC = 0.2
 DEFAULT_BIND_TIMEOUT_SEC = 5.0
 DEFAULT_UNBIND_TIMEOUT_SEC = 2.0
@@ -66,6 +72,7 @@ DEFAULT_REBIND_ATTEMPTS = 3
 DEFAULT_BACKOFF_SEC = 0.25
 DEFAULT_LOCK_FILE = "/run/nanosic-idle-rebind.lock"
 POLL_SEC = 0.25            # select tick: bounds deadline overshoot + stop latency
+SCAN_CACHE_SEC = 2.0       # sysfs input scan cache: avoids rescanning every tick
 RECOVERY_BIND_DELAY_SEC = 2.0
 AUTHD_CHECK_CACHE_SEC = 5.0
 
@@ -116,7 +123,7 @@ def parse_args(argv=None):
         description=__doc__.splitlines()[0],
         epilog=(
             "Environment overrides: NANOSIC_DRIVER_DIR, NANOSIC_DEVICE, "
-            "NANOSIC_EARLY_SEC, NANOSIC_DEADLINE_SEC, NANOSIC_IDLE_GAP_SEC, "
+            "NANOSIC_WINDOW_SEC, NANOSIC_IDLE_GAP_SEC, "
             "NANOSIC_UNBIND_DELAY_SEC.  Command-line flags win over them."
         ),
     )
@@ -138,24 +145,22 @@ def parse_args(argv=None):
         help="input device name watched for activity (default: %(default)s)")
     parser.add_argument(
         "--touchpad-name", default=DEFAULT_TOUCHPAD_NAME,
-        help="second watched device; empty string disables "
-             "(default: %(default)s)")
+        help="also watch this input device for activity; empty (the "
+             "default) watches the keyboard only")
     parser.add_argument(
         "--no-touchpad", action="store_true",
         help="same as --touchpad-name ''")
     parser.add_argument(
-        "--early-sec", type=float,
-        default=_env_float("NANOSIC_EARLY_SEC", DEFAULT_EARLY_SEC),
-        help="start looking for an idle gap this long after a bind "
+        "--window-sec", type=float,
+        default=_env_float("NANOSIC_WINDOW_SEC", DEFAULT_WINDOW_SEC),
+        help="auth window length; the first idle gap inside it fires "
+             "the rebind, otherwise it is forced at the window end "
              "(default: %(default)s)")
-    parser.add_argument(
-        "--deadline-sec", type=float,
-        default=_env_float("NANOSIC_DEADLINE_SEC", DEFAULT_DEADLINE_SEC),
-        help="force a rebind this long after a bind (default: %(default)s)")
     parser.add_argument(
         "--idle-gap-sec", type=float,
         default=_env_float("NANOSIC_IDLE_GAP_SEC", DEFAULT_IDLE_GAP_SEC),
-        help="idle gap that triggers an early rebind (default: %(default)s)")
+        help="first idle gap of this long inside the window triggers "
+             "the rebind (default: %(default)s)")
     parser.add_argument(
         "--unbind-delay-sec", type=float,
         default=_env_float("NANOSIC_UNBIND_DELAY_SEC", DEFAULT_UNBIND_DELAY_SEC),
@@ -198,10 +203,8 @@ def parse_args(argv=None):
         args.touchpad_name = ""
     if args.device is not None and not DEVICE_NAME_RE.match(args.device):
         parser.error("--device %r is not a valid device name" % args.device)
-    if args.early_sec < 0:
-        parser.error("--early-sec must be >= 0")
-    if args.deadline_sec <= args.early_sec:
-        parser.error("--deadline-sec must be > --early-sec")
+    if args.window_sec <= 0:
+        parser.error("--window-sec must be > 0")
     if args.idle_gap_sec <= 0:
         parser.error("--idle-gap-sec must be > 0")
     if args.unbind_delay_sec < 0:
@@ -374,6 +377,9 @@ class Daemon:
         self._authd_checked = -AUTHD_CHECK_CACHE_SEC
         self._authd_skip_warned = False
         self._lock_fh = None
+        self._scan_at = 0.0
+        self._wanted_cache = set()
+        self.fired_in_window = False  # idle fire already used this window
 
     # -- signals / locking -------------------------------------------------
     def request_stop(self, _signum, _frame):
@@ -468,9 +474,12 @@ class Daemon:
             return False
         self._recovery_warned = False
 
-        wanted = set(find_input_devices(args.input_sysfs,
-                                        args.dev_input_dir,
-                                        self.watched_names()))
+        now_scan = time.monotonic()
+        if not self.fds or now_scan - self._scan_at >= SCAN_CACHE_SEC:
+            self._wanted_cache = set(find_input_devices(
+                args.input_sysfs, args.dev_input_dir, self.watched_names()))
+            self._scan_at = now_scan
+        wanted = self._wanted_cache
         # Close fds for devices that vanished (undocked/recreated).
         for fd, path in list(self.fds.items()):
             if path not in wanted:
@@ -495,10 +504,11 @@ class Daemon:
         if self.window_start is None:
             self.window_start = now
             self.last_activity = now
+            self.fired_in_window = False
             LOG.info("%s present on %s; auth window started "
-                     "(idle from %.0fs, forced at %.0fs)",
+                     "(window %.0fs, first %.1fs idle gap rebinds)",
                      device, ", ".join(sorted(wanted)),
-                     args.early_sec, args.deadline_sec)
+                     args.window_sec, args.idle_gap_sec)
         return True
 
     def drain_events(self):
@@ -573,9 +583,9 @@ class Daemon:
             return 1
         signal.signal(signal.SIGTERM, self.request_stop)
         signal.signal(signal.SIGINT, self.request_stop)
-        LOG.info("starting: early=%.0fs deadline=%.0fs idle-gap=%.1fs "
+        LOG.info("starting: window=%.0fs idle-gap=%.1fs "
                  "driver=%s device=%s%s",
-                 args.early_sec, args.deadline_sec, args.idle_gap_sec,
+                 args.window_sec, args.idle_gap_sec,
                  args.driver_dir, args.device or "auto",
                  " [dry-run]" if args.dry_run else "")
         try:
@@ -596,10 +606,25 @@ class Daemon:
                 now = time.monotonic()
                 age = now - self.window_start
                 idle_for = now - self.last_activity
-                forced = age >= args.deadline_sec
+                if age >= args.window_sec and self.fired_in_window:
+                    # Window already used its one idle fire: silently
+                    # start the next fixed-cadence window and search again.
+                    self.window_start = now
+                    self.last_activity = now
+                    self.fired_in_window = False
+                    LOG.info("auth window complete (rebound at first "
+                             "idle); new %.0fs window search started",
+                             args.window_sec)
+                    continue
+                forced = age >= args.window_sec
+                # Race the deadline: the idle gap needed to fire shrinks
+                # linearly from idle_gap_sec at the window start to 0
+                # at the deadline, so later even a brief pause wins.
+                required_idle = args.idle_gap_sec * max(
+                    0.0, 1.0 - age / args.window_sec)
                 opportunistic = (
-                    age >= args.early_sec
-                    and idle_for >= args.idle_gap_sec
+                    not self.fired_in_window
+                    and idle_for >= required_idle
                     and not self.pressed
                 )
                 if not (forced or opportunistic):
@@ -614,8 +639,10 @@ class Daemon:
                     continue  # re-checked every AUTHD_CHECK_CACHE_SEC
                 self._authd_skip_warned = False
 
-                reason = ("deadline %.0fs reached" % age if forced else
-                          "idle %.1fs after %.0fs" % (idle_for, age))
+                reason = ("window %.0fs expired with no idle gap" % age
+                          if forced else
+                          "idle %.2fs >= %.2fs needed at %.0fs"
+                          % (idle_for, required_idle, age))
                 device = self._resolve_device()
                 LOG.info("rebinding %s: %s", device, reason)
                 self._close_all_fds()
@@ -623,14 +650,22 @@ class Daemon:
                 ok = do_rebind(args, device, reason)
                 elapsed = time.monotonic() - started
                 if ok:
-                    self.window_start = time.monotonic()
-                    self.last_activity = self.window_start
-                    LOG.info("rebound %s in %.2fs; new auth window started",
-                             device, elapsed)
+                    self.last_activity = time.monotonic()
+                    if forced:
+                        # Boundary fire closes this window; the next
+                        # fixed-cadence window starts now, unfired.
+                        self.window_start = self.last_activity
+                        self.fired_in_window = False
+                    else:
+                        # The one idle fire for this window is spent;
+                        # the window cadence itself does not restart.
+                        self.fired_in_window = True
+                    LOG.info("rebound %s in %.2fs", device, elapsed)
                 else:
                     # Recovery in ensure_ready() will re-bind; the fresh
                     # probe then restarts the window.
                     self.window_start = None
+                    self.fired_in_window = False
                     LOG.error("rebind of %s failed after %.2fs; "
                               "recovery bind will retry", device, elapsed)
         finally:
