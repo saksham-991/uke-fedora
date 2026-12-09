@@ -18,6 +18,10 @@ jobs:
   publish:
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout repository (smoke script)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Download artifacts from the build run
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -26,6 +30,33 @@ jobs:
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "uke-bootable-images-${RUN_ID}" --dir assets
           find assets -maxdepth 3 -type f | sort
+      - name: Install smoke tools + pinned avbtool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends jq zstd e2fsprogs curl ca-certificates
+          AVB_REV=761178607206f4cb2af79ed9eec52d8cbd814adb
+          AVB_SHA256=e5a664a38db623da00f080219bc0ee60a640a9dc4a872803616fae4938ac749b
+          curl -fsSL "https://android.googlesource.com/platform/external/avb/+/${AVB_REV}/avbtool.py?format=TEXT" \
+            | base64 -d > /tmp/avbtool.py
+          echo "${AVB_SHA256}  /tmp/avbtool.py" | sha256sum -c -
+          sudo install -m 0755 /tmp/avbtool.py /usr/local/bin/avbtool
+          avbtool --help >/dev/null
+      - name: Smoke-verify release archives (gate)
+        run: |
+          set -Eeuo pipefail
+          shopt -s nullglob
+          archives=(assets/release-*/*.tar.zst)
+          (( ${#archives[@]} )) || { echo "No release archives under assets/release-*/" >&2; exit 1; }
+          for sums in assets/release-*/SHA256SUMS; do
+            (cd "$(dirname "$sums")" && sha256sum -c "$(basename "$sums")")
+          done
+          for archive in "${archives[@]}"; do
+            echo "Smoke-verifying $archive"
+            tmp=$(mktemp -d)
+            tar --zstd -xf "$archive" -C "$tmp"
+            tools/smoke-verify-pair.sh "$tmp"
+            rm -rf -- "$tmp"
+          done
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
