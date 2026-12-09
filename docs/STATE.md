@@ -49,6 +49,11 @@ only facts.
   (`3f479edf...`) and `userdata.img.part-00..02`, which `cat` back to
   `4641cd1e...` (4400343608 bytes). The GitHub asset digests match the local
   build hashes.
+- Prerelease `npu-fix-20261209-r2` publishes the later pair (`bb2f336e...`
+  boot, userdata `37730d7d...`, 4446157912 bytes) whose rootfs also carries the
+  open FastRPC userspace: `libcdsprpc.so`, `libadsprpc.so`, `libsdsprpc.so`
+  and the default listeners in `/usr/lib64`, and the shell/skels in
+  `/usr/lib/dsp/cdsp`.
 - The current `inputs-latest` kernel RPM (`7.3.5-47.fc46`) embeds a config with
   every NPU driver enabled as a module (`QCOM_FASTRPC`, `QCOM_Q6V5_PAS`,
   `QCOM_PD_MAPPER`, glink, QRTR, QMP) but also `MODULE_SIG_FORCE=y` and

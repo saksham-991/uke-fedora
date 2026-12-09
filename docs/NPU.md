@@ -46,11 +46,14 @@ uke-npu start
 journalctl -u uke-npu-shell.service
 dmesg | grep -iE 'cdsp|fastrpc|q6v5'
 ls -l /dev/fastrpc-cdsp*
+ldconfig -p | grep cdsprpc
+ls /usr/lib/dsp/cdsp
 ```
 
 A working bring-up shows the `cdsp` remoteproc as `running`, `/dev/fastrpc-cdsp`
-present and the shell service active. A build is not a boot test; this image
-has not been booted on the tablet yet.
+present and either the open `libcdsprpc.so` (from `qualcomm/fastrpc`) or the
+`uke-npu-shell.service` owning the protection domain. A build is not a boot
+test; this image has not been booted on the tablet yet.
 
 ## Remaining userspace gap
 
