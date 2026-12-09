@@ -116,7 +116,7 @@ def main():
         f"{builder}/build-rootfs.sh",
         "common=(NetworkManager-wifi bluez dbus-daemon mesa-dri-drivers pipewire wireplumber upower",
         "common=(NetworkManager-wifi bluez dbus-daemon mesa-dri-drivers pipewire wireplumber "
-        "flatpak flatpak-session-helper PackageKit alsa-ucm alsa-utils upower",
+        "flatpak flatpak-session-helper PackageKit alsa-ucm alsa-utils upower libbsd libyaml",
         writes)
     replace_once(
         f"{builder}/build-rootfs.sh",
@@ -232,6 +232,14 @@ def main():
             '"$output/root/etc/systemd/system/multi-user.target.wants/uke-npu-shell.service"\n'
         )
         print("FastRPC userspace not built; the image uses the hexagonrpcd shell service")
+    llama_hexagon = ROOT / "npu/llama-hexagon"
+    if (llama_hexagon / "bin").is_dir() and (llama_hexagon / "lib").is_dir():
+        npu_block += (
+            'for f in "$here/../npu/llama-hexagon/bin"/*; do sudo install -Dm755 "$f" "$output/root/usr/local/bin/${f##*/}"; done\n'
+            'for f in "$here/../npu/llama-hexagon/lib"/*; do [[ -f $f ]] || continue; '
+            'sudo install -Dm755 "$f" "$output/root/usr/lib64/${f##*/}"; done\n'
+        )
+        print("llama.cpp Hexagon runtime is installed into the image")
     replace_once(f"{builder}/build-rootfs.sh", npu_anchor, npu_block + npu_anchor, writes)
 
     # Keep the privacy audit honest: the NPU payload is OEM firmware, not a
