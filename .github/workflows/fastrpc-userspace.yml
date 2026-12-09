@@ -57,11 +57,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           cd llama.cpp
-          docker run --rm -v "$PWD:/workspace" -w /workspace --platform linux/amd64 \
-              -u "$(id -u):$(id -g)" ghcr.io/snapdragon-toolchain/arm64-linux:v0.8 bash -c '
-              cmake --preset arm64-linux-snapdragon-release -DGGML_HEXAGON_HTP_DEBUG=OFF -B /workspace/build-linux &&
-              cmake --build /workspace/build-linux -j "$(nproc)" &&
-              cmake --install /workspace/build-linux --prefix /workspace/pkg-linux/llama.cpp'
+          python3 scripts/snapdragon/build.py --target linux \
+              --preset arm64-linux-snapdragon-release --jobs "$(nproc)"
 
       - name: Upload llama.cpp Snapdragon runtime
         uses: actions/upload-artifact@v4
