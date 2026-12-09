@@ -1,7 +1,10 @@
-name: Build FastRPC userspace
+name: Build Snapdragon userspace
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'npu/ci-trigger'
 
 permissions:
   contents: read
@@ -35,5 +38,39 @@ jobs:
           name: fastrpc-userspace
           path: |
             ${{ runner.temp }}/fastrpc-src/out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  llama-hexagon-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout llama.cpp (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: b54752df40e4d8e53d34ef5a598336b4e4871d39
+          submodules: recursive
+          path: llama.cpp
+
+      - name: Build ggml-hexagon for Linux in the Snapdragon toolchain
+        run: |
+          set -Eeuo pipefail
+          cd llama.cpp
+          docker run --rm -v "$PWD:/workspace" -w /workspace --platform linux/amd64 \
+              -u "$(id -u):$(id -g)" ghcr.io/snapdragon-toolchain/arm64-linux:v0.8 bash -c '
+              cmake --preset arm64-linux-snapdragon-release -DGGML_HEXAGON_HTP_DEBUG=OFF -B /workspace/build-linux &&
+              cmake --build /workspace/build-linux -j "$(nproc)" &&
+              cmake --install /workspace/build-linux --prefix /workspace/pkg-linux/llama.cpp'
+
+      - name: Upload llama.cpp Snapdragon runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: llama-hexagon-linux
+          path: |
+            llama.cpp/pkg-linux/llama.cpp/bin/llama-server
+            llama.cpp/pkg-linux/llama.cpp/bin/llama-cli
+            llama.cpp/pkg-linux/llama.cpp/bin/llama-bench
+            llama.cpp/pkg-linux/llama.cpp/lib/
           if-no-files-found: error
           retention-days: 14
