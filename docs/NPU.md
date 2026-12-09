@@ -1,4 +1,4 @@
-# Hexagon v73 NPU (CDSP) on Uke
+# NPU (Hexagon v73) on Uke
 
 This records what the port does for the NPU on Xiaomi Pad 7 / POCO Pad X1
 (`uke`, SM7675, Hexagon v73) and what is still missing. The NPU work runs on the

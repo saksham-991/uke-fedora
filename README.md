@@ -41,7 +41,7 @@ This port is **work in progress**. Differences are: Fedora 44, `/userdata` insta
 | Cameras | ⚪WIP | Neither camera has a verified working capture. |
 | Other sensors | 🟡 Partial | Motion, compass, proximity not verified but cover detection works.|
 | Charging | 🟡 Partial | Charging and battery percentage are detected, fast charging, charge limits and bypass may not work. Detected 20-25Watt of charging instead of full 45 Watt. |
-| Hexagon v73 NPU (CDSP) | 🟡 Partial | Kernel support, CDSP firmware, FastRPC and the DSP shell are packaged; the Linux userspace HTP runtime is not ported yet. |
+| NPU (Hexagon v73) | 🟡 Partial | CDSP, FastRPC, PD mapper, firmware, DSP shell and the llama.cpp Hexagon runtime are in the image; not yet booted on the tablet. Run `llama-server --device HTP0 -ngl 99`. |
 | Stylus | 🔴 Not working | Pen input, pressure and tilt are unavailable. |
 
 🟢 Working · 🟡 Partial · 🔴 Not working · ⚪ Not verified/WIP

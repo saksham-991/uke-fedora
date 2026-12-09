@@ -42,7 +42,7 @@ firmware bring-up before it can be tested.
 | Reboot | verified | works | — |
 | Shutdown | partial | can hang or reboot | — |
 | zram swap | verified | `zram-generator`, `CONFIG_ZRAM=m` | — |
-| Hexagon v73 NPU (CDSP) | untested | kernel CDSP PAS, FastRPC and PD mapper support added; CDSP firmware, shell and skels packaged in the image | boot the image, check `/dev/fastrpc-cdsp`, `uke-npu status` and the DSP shell; a Linux FastRPC client for the HTP runtime is still needed |
+| NPU (Hexagon v73) | untested | CDSP PAS, FastRPC, PD mapper, CDSP firmware, DSP shell and the llama.cpp Hexagon runtime are in the image | boot the image, check `/dev/fastrpc-cdsp` and `uke-npu status`, then run `llama-server --device HTP0 -ngl 99` |
 | Boot reliability | verified | issue #8 closed | reporter tablet fault, not the port |
 
 ## Notes for bring-up work
@@ -62,7 +62,7 @@ firmware bring-up before it can be tested.
   ABL-side decision (slot or boot-attempt state) or repeated boot failures.
 - **External display**: DP alt mode stack in `fix/usb-c-display-alt-mode` branch; needs device validation.
 
-- **Hexagon v73 NPU (CDSP)**: the CDSP at `0x32300000` boots through PAS
+- **NPU (Hexagon v73)**: the CDSP at `0x32300000` boots through PAS
   (`qcom,cliffs-cdsp-pas`, firmware `cdsp.mdt`/`cdsp_dtb.mdt`), the OEM
   `adsprpc` graph is translated to `qcom,fastrpc` with label `cdsp`, and the PD
   mapper answers `msm/cdsp/root_pd` (instance 76, as in the tablet's
