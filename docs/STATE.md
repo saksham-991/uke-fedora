@@ -1,6 +1,6 @@
 # State
 
-Updated: 2026-12-09 (component audit fixes; umbrella workflows hardened). Verify
+Updated: 2026-12-10 (nanosic idle-rebind rewrite installed on the tablet). Verify
 with commands before relying on it; update this file at the end of every
 session. Long history and decisions live in the private notes; this file records
 only facts.
@@ -51,6 +51,26 @@ Checks not run on this host: `make validate`/`check-pins` need
 make/jq/rpmspec/dtc/clang (absent here); component CI was dispatched
 instead. No image build, boot test or device test is claimed for these
 changes.
+
+## Nanosic idle-rebind rewrite (2026-12-10)
+
+`configs/nanosic/nanosic-idle-rebind` rewritten: no rebind for the first
+150 s after a bind, then an idle-gap rebind (2 s gap, no key held;
+touchpad activity counts) and a forced rebind at 180 s on every cycle.
+Direct sysfs writes (no shell), bind retry/backoff plus a recovery path
+so a failed bind cannot leave the keyboard unbound, single-instance
+lock, journal logging, prompt SIGTERM. This fixes the previous
+version's first-pause rebinds and its skipped forced rebind on alternate
+cycles (~360 s without a rebind under continuous typing).
+
+Host tests against a fake sysfs (idle, continuous typing, held key,
+bind-failure recovery, authd coordination, touchpad activity, one-shot
+mode) all pass. Installed on the uke tablet on 2026-12-10
+(`/usr/local/sbin/nanosic-idle-rebind`, unit enabled); the journal shows
+`5-004c` present with the auth window started. No long-duration soak
+claimed yet. MiAuth itself is unchanged: Fedora has no TrustZone token
+source, so the reprobe remains the mechanism that keeps the keyboard
+alive.
 
 ## Baseline CI image build success (2026-11-14)
 

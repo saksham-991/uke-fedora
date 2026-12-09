@@ -1,100 +1,654 @@
 #!/usr/bin/python3
 """Keep the Nanosic WN8030 keyboard auth window alive without TrustZone.
 
-3-minute window, seek 1.5s idle gap. If found, rebind ONCE per window.
-After rebind, restart new 3-minute window.
+The MCU stops reporting keys after its MiAuth window expires.  A full I2C
+driver unbind/bind reprobes the MCU and restarts that window, but the probe
+takes ~0.8 s and drops input, so it must be timed to be invisible:
+
+  * for the first EARLY_SEC (150 s) after a (re)bind, do nothing at all --
+    a normal typing pause is never a reason to flicker the keyboard;
+  * after that, the first idle gap of IDLE_GAP_SEC (2.0 s, comfortably
+    longer than the ~0.8 s probe so a resumed keystroke lands after the
+    reprobe) with no key held down triggers the rebind;
+  * at DEADLINE_SEC (180 s) the rebind is forced, keystrokes or not, on
+    EVERY cycle -- a brief reprobe beats a dead keyboard.
+
+The previous version rebound on the first 1.5 s pause at any moment and
+then skipped the forced rebind on alternate cycles.  Once an idle rebind
+had happened, a user who then typed continuously could go ~360 s -- past
+the MCU window -- with no rebind at all.
+
+Activity is any key/relative/absolute event on the keyboard *or* touchpad
+input devices, so using the touchpad between keystrokes also counts as
+"not idle".  If a real nanosic-authd token daemon is active the rebind is
+postponed (matching nanosic-rebind): a working token daemon makes the
+reprobe unnecessary and fighting it would only flicker.  A failed bind is
+retried with backoff and then by a self-healing recovery path, so the
+keyboard is never left unbound by a transient sysfs error.  Everything is
+logged to the journal; run with --verbose for the chatty details.
+
+Timing and paths are overridable on the command line or via NANOSIC_*
+environment variables (see --help).  To mirror the 270 s/285 s cadence of
+nanosic-rebind.timer instead, set NANOSIC_EARLY_SEC=270 and
+NANOSIC_DEADLINE_SEC=285 in the unit's [Service] section.
 """
 
+import argparse
 import glob
+import logging
 import os
+import re
 import select
+import signal
 import struct
 import subprocess
+import sys
 import time
 
-DRIVER = "/sys/bus/i2c/drivers/nanosic_wn8030"
-DEVICE = "5-004c"
-IDLE_GAP = 1.5
-WINDOW = 180
-UNBIND_DELAY = 0.01
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - fcntl is always present on Linux
+    fcntl = None
 
-def find_event():
-    for name in glob.glob("/sys/class/input/event*/device/name"):
-        try:
-            if open(name).read().strip() == "Xiaomi Keyboard":
-                return "/dev/input/" + name.split("/")[-3]
-        except OSError:
-            pass
-    return None
+LOG = logging.getLogger("nanosic-idle-rebind")
+
+DEFAULT_DRIVER_DIR = "/sys/bus/i2c/drivers/nanosic_wn8030"
+DEFAULT_DEVICE = "5-004c"
+DEFAULT_EVENT_NAME = "Xiaomi Keyboard"
+DEFAULT_TOUCHPAD_NAME = "Xiaomi Touchpad"
+DEFAULT_EARLY_SEC = 150.0
+DEFAULT_DEADLINE_SEC = 180.0
+DEFAULT_IDLE_GAP_SEC = 2.0
+DEFAULT_UNBIND_DELAY_SEC = 0.2
+DEFAULT_BIND_TIMEOUT_SEC = 5.0
+DEFAULT_UNBIND_TIMEOUT_SEC = 2.0
+DEFAULT_REBIND_ATTEMPTS = 3
+DEFAULT_BACKOFF_SEC = 0.25
+DEFAULT_LOCK_FILE = "/run/nanosic-idle-rebind.lock"
+POLL_SEC = 0.25            # select tick: bounds deadline overshoot + stop latency
+RECOVERY_BIND_DELAY_SEC = 2.0
+AUTHD_CHECK_CACHE_SEC = 5.0
+
+EV_SYN = 0
+EV_KEY = 1
+EV_REL = 2
+EV_ABS = 3
+ACTIVITY_TYPES = (EV_KEY, EV_REL, EV_ABS)
+KEY_RELEASE = 0
+KEY_PRESS = 1
+
+# input_event on 64-bit Linux is 24 bytes (timespec + __u16 + __u16 + __s32).
+EVENT_STRUCT = struct.Struct("qqHHI")
+if EVENT_STRUCT.size != 24:  # exotic alignment: packed layout is also 24
+    EVENT_STRUCT = struct.Struct("=qqHHI")
+
+DEVICE_RE = re.compile(r"^[0-9]+-[0-9a-fA-F]+$")
+DEVICE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
-def rebind():
-    subprocess.run(
-        [
-            "/bin/sh",
-            "-c",
-            f"echo {DEVICE} > {DRIVER}/unbind; sleep {UNBIND_DELAY}; "
-            f"echo {DEVICE} > {DRIVER}/bind",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
+def _env(name):
+    value = os.environ.get(name)
+    return value if value else None
+
+
+def _env_float(name, default):
+    raw = _env(name)
+    if raw is None:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+def _env_int(name, default):
+    raw = _env(name)
+    if raw is None:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description=__doc__.splitlines()[0],
+        epilog=(
+            "Environment overrides: NANOSIC_DRIVER_DIR, NANOSIC_DEVICE, "
+            "NANOSIC_EARLY_SEC, NANOSIC_DEADLINE_SEC, NANOSIC_IDLE_GAP_SEC, "
+            "NANOSIC_UNBIND_DELAY_SEC.  Command-line flags win over them."
+        ),
+    )
+    parser.add_argument(
+        "--driver-dir", default=_env("NANOSIC_DRIVER_DIR") or DEFAULT_DRIVER_DIR,
+        help="sysfs driver directory (default: %(default)s)")
+    parser.add_argument(
+        "--device", default=_env("NANOSIC_DEVICE"),
+        help="I2C device name e.g. 5-004c (default: auto-discover, "
+             "falling back to %s)" % DEFAULT_DEVICE)
+    parser.add_argument(
+        "--input-sysfs", default="/sys/class/input",
+        help="input class sysfs dir (default: %(default)s)")
+    parser.add_argument(
+        "--dev-input-dir", default="/dev/input",
+        help="devtmpfs input dir (default: %(default)s)")
+    parser.add_argument(
+        "--event-name", default=DEFAULT_EVENT_NAME,
+        help="input device name watched for activity (default: %(default)s)")
+    parser.add_argument(
+        "--touchpad-name", default=DEFAULT_TOUCHPAD_NAME,
+        help="second watched device; empty string disables "
+             "(default: %(default)s)")
+    parser.add_argument(
+        "--no-touchpad", action="store_true",
+        help="same as --touchpad-name ''")
+    parser.add_argument(
+        "--early-sec", type=float,
+        default=_env_float("NANOSIC_EARLY_SEC", DEFAULT_EARLY_SEC),
+        help="start looking for an idle gap this long after a bind "
+             "(default: %(default)s)")
+    parser.add_argument(
+        "--deadline-sec", type=float,
+        default=_env_float("NANOSIC_DEADLINE_SEC", DEFAULT_DEADLINE_SEC),
+        help="force a rebind this long after a bind (default: %(default)s)")
+    parser.add_argument(
+        "--idle-gap-sec", type=float,
+        default=_env_float("NANOSIC_IDLE_GAP_SEC", DEFAULT_IDLE_GAP_SEC),
+        help="idle gap that triggers an early rebind (default: %(default)s)")
+    parser.add_argument(
+        "--unbind-delay-sec", type=float,
+        default=_env_float("NANOSIC_UNBIND_DELAY_SEC", DEFAULT_UNBIND_DELAY_SEC),
+        help="pause between unbind and bind (default: %(default)s)")
+    parser.add_argument(
+        "--bind-timeout-sec", type=float, default=DEFAULT_BIND_TIMEOUT_SEC,
+        help="how long to wait for the device to appear after bind "
+             "(default: %(default)s)")
+    parser.add_argument(
+        "--unbind-timeout-sec", type=float, default=DEFAULT_UNBIND_TIMEOUT_SEC,
+        help="how long to wait for the device to vanish after unbind "
+             "(default: %(default)s)")
+    parser.add_argument(
+        "--rebind-attempts", type=int, default=DEFAULT_REBIND_ATTEMPTS,
+        help="bind attempts per rebind before giving up (default: %(default)s)")
+    parser.add_argument(
+        "--backoff-sec", type=float, default=DEFAULT_BACKOFF_SEC,
+        help="base delay between bind attempts, doubling each time "
+             "(default: %(default)s)")
+    parser.add_argument(
+        "--authd-unit", default="nanosic-authd",
+        help="if this unit is active, postpone rebinds; empty disables "
+             "(default: %(default)s)")
+    parser.add_argument(
+        "--lock-file", default=DEFAULT_LOCK_FILE,
+        help="single-instance lock file; empty disables (default: %(default)s)")
+    parser.add_argument(
+        "--rebind-now", action="store_true",
+        help="do one rebind and exit (like nanosic-rebind)")
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="log what would happen without writing to sysfs")
+    parser.add_argument(
+        "-v", "--verbose", action="store_true", help="debug logging")
+    parser.add_argument(
+        "-q", "--quiet", action="store_true", help="warnings and errors only")
+    args = parser.parse_args(argv)
+
+    if args.no_touchpad:
+        args.touchpad_name = ""
+    if args.device is not None and not DEVICE_NAME_RE.match(args.device):
+        parser.error("--device %r is not a valid device name" % args.device)
+    if args.early_sec < 0:
+        parser.error("--early-sec must be >= 0")
+    if args.deadline_sec <= args.early_sec:
+        parser.error("--deadline-sec must be > --early-sec")
+    if args.idle_gap_sec <= 0:
+        parser.error("--idle-gap-sec must be > 0")
+    if args.unbind_delay_sec < 0:
+        parser.error("--unbind-delay-sec must be >= 0")
+    if args.bind_timeout_sec <= 0 or args.unbind_timeout_sec <= 0:
+        parser.error("bind/unbind timeouts must be > 0")
+    if args.rebind_attempts < 1:
+        parser.error("--rebind-attempts must be >= 1")
+    if args.backoff_sec < 0:
+        parser.error("--backoff-sec must be >= 0")
+    return args
+
+
+def setup_logging(args):
+    level = logging.DEBUG if args.verbose else (
+        logging.WARNING if args.quiet else logging.INFO)
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s %(levelname)s: %(message)s",
+        datefmt="%H:%M:%S",
     )
 
 
-def main():
-    window_start = time.monotonic()
-    last_key = window_start
-    rebind_done = False
-
-    while True:
-        path = find_event()
-        if not path or not os.path.exists(f"{DRIVER}/{DEVICE}"):
-            time.sleep(1)
-            continue
-
+def find_input_devices(input_sysfs, dev_input_dir, names):
+    """Return sorted dev nodes for input devices whose name is in names."""
+    wanted = {n for n in names if n}
+    if not wanted:
+        return []
+    paths = []
+    for name_file in sorted(glob.glob(os.path.join(input_sysfs, "event*",
+                                                     "device", "name"))):
         try:
-            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            with open(name_file, encoding="utf-8", errors="replace") as fh:
+                value = fh.read().strip()
         except OSError:
-            time.sleep(1)
             continue
+        if value in wanted:
+            # .../eventN/device/name -> eventN is two levels up.
+            event = os.path.basename(os.path.dirname(
+                os.path.dirname(name_file)))
+            paths.append(os.path.join(dev_input_dir, event))
+    return sorted(set(paths))
 
+
+def discover_device(driver_dir, preferred=None):
+    """Name of the bound nanosic I2C device, or None if not bound/found."""
+    if preferred and os.path.exists(os.path.join(driver_dir, preferred)):
+        return preferred
+    try:
+        entries = sorted(os.listdir(driver_dir))
+    except OSError:
+        return None
+    for entry in entries:
+        if DEVICE_RE.match(entry) and os.path.isdir(
+                os.path.join(driver_dir, entry)):
+            return entry
+    return None
+
+
+def device_is_bound(driver_dir, device):
+    return bool(device) and os.path.exists(os.path.join(driver_dir, device))
+
+
+def write_sysfs(path, value):
+    with open(path, "w", encoding="ascii") as fh:
+        fh.write(value + "\n")
+
+
+def bind_device(driver_dir, device, timeout):
+    """Write bind and wait until the device reappears.  True on success."""
+    try:
+        write_sysfs(os.path.join(driver_dir, "bind"), device)
+    except OSError as exc:
+        LOG.warning("bind %s: %s", device, exc)
+        return False
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if device_is_bound(driver_dir, device):
+            return True
+        time.sleep(0.05)
+    LOG.warning("bind %s: device did not reappear within %.1fs",
+                device, timeout)
+    return device_is_bound(driver_dir, device)
+
+
+def unbind_device(driver_dir, device, timeout):
+    """Write unbind and wait until the device disappears.
+
+    Returns True if it disappeared.  A timeout is only a warning: the
+    caller proceeds to bind anyway, and a still-bound device makes the
+    bind fail cleanly (EBUSY) where the retry loop can see it.
+    """
+    if not device_is_bound(driver_dir, device):
+        return True
+    try:
+        write_sysfs(os.path.join(driver_dir, "unbind"), device)
+    except OSError as exc:
+        LOG.warning("unbind %s: %s", device, exc)
+        return False
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not device_is_bound(driver_dir, device):
+            return True
+        time.sleep(0.02)
+    LOG.warning("unbind %s: still bound after %.1fs, continuing",
+                device, timeout)
+    return False
+
+
+def do_rebind(args, device, reason=""):
+    """Unbind/bind with retries and backoff.  True iff device ends bound.
+
+    Deliberately ignores the daemon stop flag: if shutdown is requested
+    mid-rebind the bind must still be attempted so the keyboard is not
+    left unbound by a terminating process.
+    """
+    if args.dry_run:
+        LOG.info("dry-run: would rebind %s%s", device,
+                 " (%s)" % reason if reason else "")
+        return True
+    if not os.path.isdir(args.driver_dir):
+        LOG.error("driver dir %s does not exist; cannot rebind %s",
+                  args.driver_dir, device)
+        return False
+    backoff = args.backoff_sec
+    for attempt in range(1, args.rebind_attempts + 1):
+        unbind_device(args.driver_dir, device, args.unbind_timeout_sec)
+        if args.unbind_delay_sec:
+            time.sleep(args.unbind_delay_sec)
+        if bind_device(args.driver_dir, device, args.bind_timeout_sec):
+            if attempt > 1:
+                LOG.info("rebind %s succeeded on attempt %d/%d",
+                         device, attempt, args.rebind_attempts)
+            return True
+        LOG.warning("rebind %s attempt %d/%d failed", device, attempt,
+                    args.rebind_attempts)
+        if attempt < args.rebind_attempts and backoff:
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 2.0)
+    return False
+
+
+def authd_active(unit, timeout=5.0):
+    """True if the given systemd unit is active (e.g. nanosic-authd)."""
+    if not unit:
+        return False
+    try:
+        proc = subprocess.run(
+            ["systemctl", "is-active", "--quiet", unit],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        LOG.debug("authd check for %s failed: %s", unit, exc)
+        return False
+    return proc.returncode == 0
+
+
+class Daemon:
+    def __init__(self, args):
+        self.args = args
+        self.stop_requested = False
+        self.device = args.device  # None means auto-discover
+        self.fds = {}              # fd -> path
+        self.window_start = None   # monotonic time of last successful bind
+        self.last_activity = 0.0
+        self.pressed = set()       # currently held key codes
+        self.next_recovery_bind = 0.0
+        self._recovery_warned = False
+        self._authd_cache = False
+        self._authd_checked = -AUTHD_CHECK_CACHE_SEC
+        self._authd_skip_warned = False
+        self._lock_fh = None
+
+    # -- signals / locking -------------------------------------------------
+    def request_stop(self, _signum, _frame):
+        # Only set the flag: the main loop (and any in-flight rebind)
+        # finishes cleanly, at most one poll tick later.
+        self.stop_requested = True
+
+    def acquire_lock(self):
+        """True if the lock is ours (or locking is disabled/unavailable)."""
+        if not self.args.lock_file or fcntl is None:
+            return True
         try:
+            self._lock_fh = open(self.args.lock_file, "a+",
+                                 encoding="ascii")
+        except OSError as exc:
+            LOG.warning("cannot open lock file %s (%s); continuing "
+                        "without single-instance lock",
+                        self.args.lock_file, exc)
+            return True
+        try:
+            fcntl.flock(self._lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            LOG.error("another nanosic-idle-rebind instance holds %s",
+                      self.args.lock_file)
+            self._lock_fh.close()
+            self._lock_fh = None
+            return False
+        return True
+
+    def release_lock(self):
+        if self._lock_fh is not None:
+            self._lock_fh.close()
+            self._lock_fh = None
+
+    # -- helpers ------------------------------------------------------------
+    def watched_names(self):
+        return [self.args.event_name, self.args.touchpad_name]
+
+    def _authd_is_active(self):
+        now = time.monotonic()
+        if now - self._authd_checked < AUTHD_CHECK_CACHE_SEC:
+            return self._authd_cache
+        self._authd_cache = authd_active(self.args.authd_unit)
+        self._authd_checked = now
+        return self._authd_cache
+
+    def _close_all_fds(self):
+        for fd in self.fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        self.fds.clear()
+        self.pressed.clear()
+
+    def _resolve_device(self):
+        discovered = discover_device(self.args.driver_dir, self.device)
+        if discovered:
+            self.device = discovered
+        elif not self.device:
+            self.device = DEFAULT_DEVICE
+        return self.device
+
+    def _try_recovery_bind(self, now):
+        """Bind an unbound device, rate-limited.  Never raises."""
+        if self.args.dry_run or now < self.next_recovery_bind:
+            return
+        self.next_recovery_bind = now + RECOVERY_BIND_DELAY_SEC
+        device = self._resolve_device()
+        if not self._recovery_warned:
+            LOG.warning("%s is not bound; attempting bind (recovery)",
+                        device)
+            self._recovery_warned = True
+        if bind_device(self.args.driver_dir, device,
+                       self.args.bind_timeout_sec):
+            LOG.info("recovery bind of %s succeeded", device)
+            self._recovery_warned = False
+            self.window_start = None  # fresh probe = fresh auth window
+
+    def ensure_ready(self):
+        """Open input fds if the keyboard is bound.  True if ready."""
+        args = self.args
+        if not os.path.isdir(args.driver_dir):
+            self._close_all_fds()
+            self.window_start = None
+            return False
+        device = self._resolve_device()
+        if not device_is_bound(args.driver_dir, device):
+            self._close_all_fds()
+            self.window_start = None
+            self._try_recovery_bind(time.monotonic())
+            return False
+        self._recovery_warned = False
+
+        wanted = set(find_input_devices(args.input_sysfs,
+                                        args.dev_input_dir,
+                                        self.watched_names()))
+        # Close fds for devices that vanished (undocked/recreated).
+        for fd, path in list(self.fds.items()):
+            if path not in wanted:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                del self.fds[fd]
+        for path in sorted(wanted):
+            if path in self.fds.values():
+                continue
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError as exc:
+                LOG.debug("open %s: %s", path, exc)
+                continue
+            self.fds[fd] = path
+            LOG.debug("watching %s", path)
+        if not self.fds:
+            return False
+        now = time.monotonic()
+        if self.window_start is None:
+            self.window_start = now
+            self.last_activity = now
+            LOG.info("%s present on %s; auth window started "
+                     "(idle from %.0fs, forced at %.0fs)",
+                     device, ", ".join(sorted(wanted)),
+                     args.early_sec, args.deadline_sec)
+        return True
+
+    def drain_events(self):
+        """Read all pending events.  True if any counted as activity."""
+        activity = False
+        for fd in list(self.fds):
             while True:
-                now = time.monotonic()
-                ready, _, _ = select.select([fd], [], [], 0.5)
-                if ready:
-                    data = os.read(fd, 24 * 64)
-                    for offset in range(0, len(data) - 23, 24):
-                        _, _, ev_type, _, _ = struct.unpack_from("qqHHI", data, offset)
-                        if ev_type == 1:
-                            last_key = now
-
-                elapsed = now - window_start
-
-                if elapsed >= WINDOW:
-                    if not rebind_done:
-                        rebind()
-                        rebind_done = True
-                    window_start = now
-                    last_key = now
-                    rebind_done = False
+                try:
+                    data = os.read(fd, EVENT_STRUCT.size * 64)
+                except BlockingIOError:
                     break
-
-                if not rebind_done and (now - last_key) >= IDLE_GAP:
-                    rebind()
-                    rebind_done = True
-                    window_start = now
-                    last_key = now
+                except OSError:
+                    self._drop_fd(fd)
                     break
+                if not data:  # EOF: device went away
+                    self._drop_fd(fd)
+                    break
+                whole = len(data) - (len(data) % EVENT_STRUCT.size)
+                for offset in range(0, whole, EVENT_STRUCT.size):
+                    _sec, _usec, ev_type, code, value = \
+                        EVENT_STRUCT.unpack_from(data, offset)
+                    if ev_type == EV_SYN and code == 0:
+                        # SYN_DROPPED: we may have missed releases.
+                        if self.pressed:
+                            LOG.debug("synchronisation dropped; "
+                                      "forgetting held keys")
+                            self.pressed.clear()
+                        continue
+                    if ev_type not in ACTIVITY_TYPES:
+                        continue
+                    activity = True
+                    if ev_type == EV_KEY:
+                        if value == KEY_RELEASE:
+                            self.pressed.discard(code)
+                        else:
+                            self.pressed.add(code)
+                if len(data) < EVENT_STRUCT.size * 64:
+                    break
+        return activity
 
+    def _drop_fd(self, fd):
+        path = self.fds.pop(fd, None)
+        try:
+            os.close(fd)
         except OSError:
             pass
-        finally:
-            os.close(fd)
+        if path:
+            LOG.debug("closed %s", path)
 
-        time.sleep(1)
+    def _sleep_tick(self):
+        time.sleep(POLL_SEC)
+
+    # -- main loops ----------------------------------------------------------
+    def run_once(self):
+        """--rebind-now: a single rebind, like nanosic-rebind."""
+        if not self.acquire_lock():
+            return 1
+        try:
+            device = self._resolve_device()
+            LOG.info("rebinding %s (manual)%s", device,
+                     " [dry-run]" if self.args.dry_run else "")
+            ok = do_rebind(self.args, device, "manual")
+            LOG.info("manual rebind of %s %s", device,
+                     "succeeded" if ok else "FAILED")
+            return 0 if ok else 1
+        finally:
+            self.release_lock()
+
+    def run(self):
+        args = self.args
+        if not self.acquire_lock():
+            return 1
+        signal.signal(signal.SIGTERM, self.request_stop)
+        signal.signal(signal.SIGINT, self.request_stop)
+        LOG.info("starting: early=%.0fs deadline=%.0fs idle-gap=%.1fs "
+                 "driver=%s device=%s%s",
+                 args.early_sec, args.deadline_sec, args.idle_gap_sec,
+                 args.driver_dir, args.device or "auto",
+                 " [dry-run]" if args.dry_run else "")
+        try:
+            while not self.stop_requested:
+                if not self.ensure_ready():
+                    self._sleep_tick()
+                    continue
+                try:
+                    select.select(list(self.fds), [], [], POLL_SEC)
+                except (OSError, ValueError):
+                    self._close_all_fds()
+                    continue
+                if self.drain_events():
+                    self.last_activity = time.monotonic()
+                if self.window_start is None:
+                    continue
+
+                now = time.monotonic()
+                age = now - self.window_start
+                idle_for = now - self.last_activity
+                forced = age >= args.deadline_sec
+                opportunistic = (
+                    age >= args.early_sec
+                    and idle_for >= args.idle_gap_sec
+                    and not self.pressed
+                )
+                if not (forced or opportunistic):
+                    continue
+
+                if self._authd_is_active():
+                    if not self._authd_skip_warned:
+                        LOG.info("%s is active; postponing rebind "
+                                 "(token daemon owns the auth window)",
+                                 args.authd_unit)
+                        self._authd_skip_warned = True
+                    continue  # re-checked every AUTHD_CHECK_CACHE_SEC
+                self._authd_skip_warned = False
+
+                reason = ("deadline %.0fs reached" % age if forced else
+                          "idle %.1fs after %.0fs" % (idle_for, age))
+                device = self._resolve_device()
+                LOG.info("rebinding %s: %s", device, reason)
+                self._close_all_fds()
+                started = time.monotonic()
+                ok = do_rebind(args, device, reason)
+                elapsed = time.monotonic() - started
+                if ok:
+                    self.window_start = time.monotonic()
+                    self.last_activity = self.window_start
+                    LOG.info("rebound %s in %.2fs; new auth window started",
+                             device, elapsed)
+                else:
+                    # Recovery in ensure_ready() will re-bind; the fresh
+                    # probe then restarts the window.
+                    self.window_start = None
+                    LOG.error("rebind of %s failed after %.2fs; "
+                              "recovery bind will retry", device, elapsed)
+        finally:
+            self._close_all_fds()
+            self.release_lock()
+        LOG.info("stopped")
+        return 0
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    setup_logging(args)
+    daemon = Daemon(args)
+    try:
+        return daemon.run_once() if args.rebind_now else daemon.run()
+    except KeyboardInterrupt:  # SIGINT before handlers were installed
+        return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
