@@ -57,6 +57,25 @@ jobs:
         run: |
           set -Eeuo pipefail
           cd llama.cpp
+          # The UI asset download is broken in CI; disable the UI build.
+          rm -rf ui/apps/chat/dist
+          sed -i 's/^\(\s*\)ui_validate_assets(/\1# ui_validate_assets(/' scripts/ui-assets.cmake
+          python3 - <<'PY'
+          import json
+          p = 'docs/backend/snapdragon/CMakeUserPresets.json'
+          d = json.load(open(p))
+          def walk(o):
+              if isinstance(o, dict):
+                  if 'cacheVariables' in o:
+                      o['cacheVariables'].update({'HF_ENABLED': 'OFF', 'BUILD_UI': 'OFF'})
+                  for v in o.values():
+                      walk(v)
+              elif isinstance(o, list):
+                  for v in o:
+                      walk(v)
+          walk(d)
+          json.dump(d, open(p, 'w'), indent=2)
+          PY
           python3 scripts/snapdragon/build.py --target linux \
               --preset arm64-linux-snapdragon-release --jobs "$(nproc)"
 
