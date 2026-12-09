@@ -54,9 +54,16 @@ changes.
 
 ## Nanosic idle-rebind rewrite (2026-12-10)
 
-`configs/nanosic/nanosic-idle-rebind` rewritten: no rebind for the first
-150 s after a bind, then an idle-gap rebind (2 s gap, no key held;
-touchpad activity counts) and a forced rebind at 180 s on every cycle.
+`configs/nanosic/nanosic-idle-rebind` rewritten around fixed 180 s
+cadence windows: the idle gap required to fire ramps linearly from
+1.5 s at the window start to 0 at the boundary (no key held; keyboard
+events only by default), racing the deadline — early only a genuine
+pause fires, later even a brief pause does. Exactly one idle fire per
+window (idle time never loops); a window with no fire is forced at
+its boundary.
+(An intermediate 255 s/285 s variant was superseded the same day:
+full-window idle race per the maintainer's spec, so rebinds land in
+pauses instead of at a fixed deadline while typing.)
 Direct sysfs writes (no shell), bind retry/backoff plus a recovery path
 so a failed bind cannot leave the keyboard unbound, single-instance
 lock, journal logging, prompt SIGTERM. This fixes the previous
