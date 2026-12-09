@@ -45,6 +45,10 @@ only facts.
   contains the CDSP firmware, the DSP shell/skels, `fastrpc.ko`,
   `qcom_q6v5_pas.ko`, `qcom_pd_mapper.ko`, with `MODULE_SIG_FORCE` unset and
   `LOCK_DOWN_KERNEL_FORCE_INTEGRITY` unset.
+- Prerelease `npu-fix-20261209` publishes that KDE pair: `fedora_boot.img`
+  (`3f479edf...`) and `userdata.img.part-00..02`, which `cat` back to
+  `4641cd1e...` (4400343608 bytes). The GitHub asset digests match the local
+  build hashes.
 - The current `inputs-latest` kernel RPM (`7.3.5-47.fc46`) embeds a config with
   every NPU driver enabled as a module (`QCOM_FASTRPC`, `QCOM_Q6V5_PAS`,
   `QCOM_PD_MAPPER`, glink, QRTR, QMP) but also `MODULE_SIG_FORCE=y` and
