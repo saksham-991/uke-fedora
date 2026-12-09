@@ -54,6 +54,15 @@ only facts.
   open FastRPC userspace: `libcdsprpc.so`, `libadsprpc.so`, `libsdsprpc.so`
   and the default listeners in `/usr/lib64`, and the shell/skels in
   `/usr/lib/dsp/cdsp`.
+- Prerelease `npu-fix-20261209-r3` publishes the complete NPU image (`396f19f2...`
+  boot with a valid AVB descriptor and both capability notes, userdata
+  `cc530988...`, 4475743788 bytes). Its rootfs has the CDSP firmware, the DSP
+  shell/skels in `/usr/lib/dsp/cdsp`, `libcdsprpc.so` and the llama.cpp
+  Hexagon runtime (`llama-server`, `llama-cli`, `llama-bench`,
+  `libggml-hexagon.so`, `libggml-htp-v73.so`) in `/usr/lib64`, the
+  `uke-npu` helper, the uaccess udev rule and the NPU modules. The
+  `uke-npu-shell.service` is intentionally absent because `libcdsprpc` owns
+  the protection domain. No on-tablet boot or inference has been recorded.
 - The current `inputs-latest` kernel RPM (`7.3.5-47.fc46`) embeds a config with
   every NPU driver enabled as a module (`QCOM_FASTRPC`, `QCOM_Q6V5_PAS`,
   `QCOM_PD_MAPPER`, glink, QRTR, QMP) but also `MODULE_SIG_FORCE=y` and
