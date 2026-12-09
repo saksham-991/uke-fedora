@@ -209,6 +209,14 @@ def main():
         'sudo install -Dm755 "$here/../npu/scripts/uke-npu" "$output/root/usr/local/sbin/uke-npu"\n'
         'sudo install -Dm644 "$here/../npu/modules-load.d/uke-npu.conf" '
         '"$output/root/etc/modules-load.d/uke-npu.conf"\n'
+        '# The 2026-12-09 NPU session is carried inside the image so a full\n'
+        '# reflash restores it; the restore helper imports it into OpenCode.\n'
+        'sudo install -Dm644 "$here/../handoff/chat-20261209/session.json" '
+        '"$output/root/usr/share/uke-npu/chat/session.json"\n'
+        'sudo install -Dm644 "$here/../handoff/chat-20261209/TRANSCRIPT.md" '
+        '"$output/root/usr/share/uke-npu/chat/TRANSCRIPT.md"\n'
+        'sudo install -Dm755 "$here/../handoff/chat-20261209/restore-uke-chat.sh" '
+        '"$output/root/usr/local/sbin/restore-uke-chat"\n'
     )
     # With the open FastRPC userspace library in the image, the library owns the
     # protection domain. Otherwise hexagonrpcd creates the unsigned-PD shell.
