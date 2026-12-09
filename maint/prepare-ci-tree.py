@@ -235,9 +235,9 @@ def main():
     llama_hexagon = ROOT / "npu/llama-hexagon"
     if (llama_hexagon / "bin").is_dir() and (llama_hexagon / "lib").is_dir():
         npu_block += (
-            'for f in "$here/../npu/llama-hexagon/bin"/*; do sudo install -Dm755 "$f" "$output/root/usr/local/bin/${f##*/}"; done\n'
-            'for f in "$here/../npu/llama-hexagon/lib"/*; do [[ -f $f ]] || continue; '
-            'sudo install -Dm755 "$f" "$output/root/usr/lib64/${f##*/}"; done\n'
+            'sudo mkdir -p "$output/root/usr/local/bin" "$output/root/usr/lib64"\n'
+            'sudo cp -a "$here/../npu/llama-hexagon/bin/." "$output/root/usr/local/bin/"\n'
+            'sudo cp -a "$here/../npu/llama-hexagon/lib/." "$output/root/usr/lib64/"\n'
         )
         print("llama.cpp Hexagon runtime is installed into the image")
     replace_once(f"{builder}/build-rootfs.sh", npu_anchor, npu_block + npu_anchor, writes)
