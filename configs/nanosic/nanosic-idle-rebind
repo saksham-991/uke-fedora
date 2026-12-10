@@ -458,6 +458,10 @@ class Daemon:
             LOG.info("recovery bind of %s succeeded", device)
             self._recovery_warned = False
             self.window_start = None  # fresh probe = fresh auth window
+            # The recovery IS this window's rebind: spend the idle fire
+            # so we don't immediately rebind again 1.5s later (double
+            # hiccup). Next idle fire happens next window.
+            self.fired_in_window = True
 
     def ensure_ready(self):
         """Open input fds if the keyboard is bound.  True if ready."""
@@ -504,7 +508,7 @@ class Daemon:
         if self.window_start is None:
             self.window_start = now
             self.last_activity = now
-            self.fired_in_window = False
+            # fired_in_window already set by recovery path: keep it.
             LOG.info("%s present on %s; auth window started "
                      "(window %.0fs, first %.1fs idle gap rebinds)",
                      device, ", ".join(sorted(wanted)),

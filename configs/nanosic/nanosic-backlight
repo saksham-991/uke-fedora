@@ -1,5 +1,13 @@
 #!/usr/bin/python3
-"""Keyboard backlight shortcuts and wake fade for the Xiaomi Focus Keyboard."""
+"""Keyboard backlight and LED state keeper for the Xiaomi Focus Keyboard.
+
+The WN8030 MCU resets its LED state on every I2C reprobe (which the
+auth-window keeper performs), and the kernel driver keeps Caps Lock state
+only in memory.  This daemon persists both to /run and reasserts them
+after a rebind, so brightness and Caps Lock never silently go away.
+
+Ctrl+Alt+3 / Ctrl+Alt+4 still adjust brightness by 50.
+"""
 
 import glob
 import os
@@ -8,6 +16,8 @@ import struct
 import time
 
 LED = "/sys/class/leds/nanosic::kbd_backlight"
+STATE_FILE = "/run/nanosic-backlight-state"
+CAPS_STATE_FILE = "/run/nanosic-capslock-state"
 LEFT_CTRL = 29
 LEFT_ALT = 56
 RIGHT_CTRL = 97
@@ -30,28 +40,57 @@ def find_events():
     return sorted(set(paths))
 
 
-def max_brightness():
+def find_caps_led():
+    """Caps Lock LED belonging to the Xiaomi Keyboard input device."""
+    for path in sorted(glob.glob("/sys/class/input/event*/device/name")):
+        try:
+            if open(path).read().strip() != "Xiaomi Keyboard":
+                continue
+        except OSError:
+            continue
+        event = os.path.basename(os.path.dirname(os.path.dirname(path)))
+        led = f"/sys/class/leds/{event}::capslock/brightness"
+        if os.path.exists(led):
+            return led
+        # Generic inputN::capslock nodes may not match eventN numbering.
+        for candidate in sorted(glob.glob("/sys/class/leds/input*::capslock/brightness")):
+            return candidate
+    return None
+
+
+def read_int(path, default=0):
     try:
-        return int(open(f"{LED}/max_brightness").read())
-    except OSError:
-        return 100
+        return int(open(path).read().strip())
+    except (OSError, ValueError):
+        return default
 
 
-def brightness():
+def write_int(path, value):
     try:
-        return int(open(f"{LED}/brightness").read())
-    except OSError:
-        return 0
-
-
-def set_brightness(value):
-    maximum = max_brightness()
-    value = max(0, min(maximum, value))
-    try:
-        with open(f"{LED}/brightness", "w") as f:
+        with open(path, "w") as f:
             f.write(str(value))
     except OSError:
         pass
+
+
+def max_brightness():
+    return read_int(f"{LED}/max_brightness", 100)
+
+
+def brightness():
+    return read_int(f"{LED}/brightness", 0)
+
+
+def set_brightness(value):
+    write_int(f"{LED}/brightness", max(0, min(max_brightness(), value)))
+
+
+def load_state(path, default=0):
+    return read_int(path, default)
+
+
+def save_state(path, value):
+    write_int(path, value)
 
 
 def fade_to(target):
@@ -67,14 +106,30 @@ def fade_to(target):
 def main():
     ctrl = alt = False
     last_activity = time.monotonic()
-    last_nonzero = brightness() or 50
+    desired = load_state(STATE_FILE, brightness() or 50)
+    caps_desired = load_state(CAPS_STATE_FILE, 0)
     fading = False
+
+    # Reassert immediately at startup and whenever a new Caps LED node appears.
+    set_brightness(desired)
+    caps_path = find_caps_led()
+    if caps_path and caps_desired:
+        write_int(caps_path, 1)
 
     while True:
         paths = find_events()
         if not paths:
             time.sleep(1)
             continue
+
+        caps_path = find_caps_led()
+        if caps_path and caps_desired and not read_int(caps_path):
+            write_int(caps_path, 1)  # kernel lost it (rebind) -> restore
+
+        # Backlight resets to 0 on rebind: restore the user's choice.
+        if not fading and brightness() != desired:
+            set_brightness(desired)
+
         fds = []
         try:
             for path in paths:
@@ -89,35 +144,47 @@ def main():
             while True:
                 now = time.monotonic()
                 ready, _, _ = select.select(fds, [], [], 1.0)
+                if not ready:
+                    # Watch Caps LED for user toggles (Xorg sends EV_LED).
+                    cp = find_caps_led()
+                    if cp:
+                        state = read_int(cp)
+                        if state != caps_desired:
+                            caps_desired = state
+                            save_state(CAPS_STATE_FILE, caps_desired)
+                    if not fading and brightness() != desired:
+                        set_brightness(desired)
+                    continue
                 for fd in ready:
-                    data = os.read(fd, 24 * 64)
+                    try:
+                        data = os.read(fd, 24 * 64)
+                    except OSError:
+                        continue
                     for offset in range(0, len(data) - 23, 24):
                         _, _, ev_type, code, value = struct.unpack_from("qqHHI", data, offset)
                         if ev_type != 1:
                             continue
                         if now - last_activity >= WAKE_IDLE and not fading:
                             fading = True
-                            fade_to(last_nonzero)
+                            fade_to(desired)
                             fading = False
                         last_activity = now
                         if code in (LEFT_CTRL, RIGHT_CTRL):
-                            ctrl = value != 0
+                            ctrl = value != 1
                         elif code in (LEFT_ALT, RIGHT_ALT):
-                            alt = value != 0
+                            alt = value != 1
                         elif ctrl and alt and value == 1:
                             if code == KEY_3:
-                                set_brightness(brightness() - 50)
+                                desired = max(0, desired - 50)
                             elif code == KEY_4:
-                                set_brightness(brightness() + 50)
-                            current = brightness()
-                            if current > 0:
-                                last_nonzero = current
+                                desired = min(max_brightness(), desired + 50)
+                            save_state(STATE_FILE, desired)
+                            set_brightness(desired)
         except OSError:
             pass
         finally:
             for fd in fds:
                 os.close(fd)
-
         time.sleep(0.2)
 
 
