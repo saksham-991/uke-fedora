@@ -1,0 +1,64 @@
+name: htp-int-hmx-build
+
+# Builds the llama.cpp Snapdragon Linux runtime (host + Hexagon HTP v73)
+# inside the public Snapdragon toolchain container, for testing the
+# integer-HMX path on v73 SoCs whose HMX lacks FP16 support.
+
+on:
+  push:
+    branches: [npu/hmx-int]
+  workflow_dispatch:
+    inputs:
+      source_repo:
+        description: llama.cpp source repository
+        default: https://github.com/karusrus/llama.cpp
+      source_ref:
+        description: branch, tag or commit to build
+        default: hexagon-int-hmx-nofp16
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h /
+      - name: Clone llama.cpp source
+        env:
+          SRC_REPO: ${{ inputs.source_repo || 'https://github.com/karusrus/llama.cpp' }}
+          SRC_REF: ${{ inputs.source_ref || 'hexagon-int-hmx-nofp16' }}
+        run: |
+          git clone --depth 1 -b "$SRC_REF" "$SRC_REPO" llama
+          git -C llama log --oneline -3
+      - name: Build Hexagon runtime in the Snapdragon Linux toolchain
+        run: |
+          cd llama
+          docker run --rm --platform linux/amd64 \
+            -v "$PWD":/workspace -w /workspace \
+            ghcr.io/snapdragon-toolchain/arm64-linux:v0.8 \
+            bash -c '
+              set -e
+              cp docs/backend/snapdragon/CMakeUserPresets.json .
+              cmake --preset arm64-linux-snapdragon-release -B build-snapdragon
+              cmake -B build-snapdragon -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_UI=OFF
+              cmake --build build-snapdragon -j"$(nproc)"
+              cmake --install build-snapdragon --prefix pkg-linux
+            '
+          sudo chown -R "$(id -u):$(id -g)" pkg-linux
+          find pkg-linux -maxdepth 3 -type f | head -40
+      - name: Upload runtime
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: htp-int-hmx-linux
+          path: |
+            llama/pkg-linux
+            llama/build-snapdragon/bin
+          if-no-files-found: warn
